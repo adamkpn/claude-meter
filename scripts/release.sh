@@ -160,13 +160,16 @@ cmd_release() {
 
     cat <<EOF
 Release claude-meter $cur → $new, end to end:
-  1. open PR $branch (bump + make verify)    4. tag v$new on main and push it
-  2. wait for the PR's checks                  5. wait for the Release workflow
-  3. merge the PR into main                    6. verify the GitHub release + $TAP
+  1. open PR $branch (bump + make verify)
+  2. wait for the PR's checks
+  3. merge the PR into main
+  4. tag v$new on main and push it
+  5. wait for the Release workflow (build, security, publish, tap)
+  6. verify the GitHub release, the $TAP formula + cask, and the download
 EOF
     if [ -z "${YES:-}" ]; then
         printf 'Proceed? [y/N] '
-        read -r ans </dev/tty
+        { read -r ans </dev/tty; } 2>/dev/null || die "no terminal to confirm on: pass YES=1"
         [ "$ans" = y ] || die "aborted"
     fi
 
