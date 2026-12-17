@@ -155,8 +155,8 @@ release-pr: ## Bump the version on release/vX.Y.Z off origin/main, verify, push 
 release: ## End to end, waiting at each stage: bump PR → checks → merge → tag → Release workflow → GitHub release + Homebrew tap verified (BUMP=..., YES=1)
 	./scripts/release.sh release $(BUMP)
 
-release-watch: ## Stages 5-6 of release for the version on main: wait for its Release workflow, verify release + tap
-	./scripts/release.sh watch
+release-watch: ## Stages 5-6 of release for the version on origin/main (or WATCH=X.Y.Z): wait for its Release workflow, verify release + tap
+	./scripts/release.sh watch $(WATCH)
 
 tag: ## After the release PR merges: tag main as vX.Y.Z and push it (CI publishes the release + tap)
 	./scripts/release.sh tag

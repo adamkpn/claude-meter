@@ -10,8 +10,8 @@
 #       End to end, waiting for each stage: pr → PR checks → merge → tag →
 #       Release workflow → verify the GitHub release and the Homebrew tap.
 #       YES=1 skips the confirmation prompt.
-#   release.sh watch
-#       Stages 5-6 only, for the version in Cargo.toml (resume after a manual merge/tag).
+#   release.sh watch [X.Y.Z]
+#       Stages 5-6 only, for X.Y.Z or the version on origin/main (resume after a manual merge/tag).
 #
 # GH overrides the GitHub CLI (e.g. GH="env GH_TOKEN=... gh").
 set -euo pipefail
@@ -26,6 +26,14 @@ stage() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
 cargo_version() { sed -n 's/^version = "\(.*\)"/\1/p' | head -1; }
 require_clean() { [ -z "$(git status --porcelain)" ] || die "working tree is dirty: commit or stash first"; }
 tag_exists() { git rev-parse -q --verify "refs/tags/$1" >/dev/null; }
+
+# ver_gt A B: true when version A is newer than B.
+ver_gt() {
+    local a1 a2 a3 b1 b2 b3
+    IFS=. read -r a1 a2 a3 <<<"$1"
+    IFS=. read -r b1 b2 b3 <<<"$2"
+    ((a1 > b1 || (a1 == b1 && (a2 > b2 || (a2 == b2 && a3 > b3)))))
+}
 
 next_version() {
     local cur=$1 bump=$2 major minor patch
@@ -46,7 +54,7 @@ cmd_pr() {
     [[ $cur =~ $SEMVER ]] || die "cannot read the version from origin/main:Cargo.toml"
     new=$(next_version "$cur" "$bump")
     [[ $new =~ $SEMVER ]] || die "BUMP must be patch, minor, major or X.Y.Z (got '$bump')"
-    [ "$new" != "$cur" ] || die "$new is already the version on main"
+    ver_gt "$new" "$cur" || die "$new is not newer than $cur, the version on main"
     ! tag_exists "v$new" || die "tag v$new already exists"
     branch="release/v$new"
     ! git rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "branch $branch already exists"
@@ -110,15 +118,19 @@ tap_has() { tap_file_has Formula/claude-meter.rb "v$1/" && tap_file_has Casks/cl
 
 # Stages 5-6: wait for the tag's Release workflow, then check what users get.
 cmd_watch() {
-    local v=${1:-$(cargo_version <Cargo.toml)} run assets url code
-    [[ $v =~ $SEMVER ]] || die "cannot read the version from Cargo.toml"
+    local v=${1:-} run assets url code
+    if [ -z "$v" ]; then
+        git fetch -q origin main
+        v=$(git show origin/main:Cargo.toml | cargo_version)
+    fi
+    [[ $v =~ $SEMVER ]] || die "not a version: '$v'"
 
     stage "5/6 Release workflow for v$v"
     wait_for "the Release run of v$v to start" 180 has_release_run "v$v"
     run=$(release_run_id "v$v")
     echo "  https://github.com/$REPO/actions/runs/$run"
     $GH run watch "$run" --repo "$REPO" --interval 15 --exit-status ||
-        die "Release workflow failed: $GH run view $run --repo $REPO --log-failed (re-run: $GH run rerun $run --repo $REPO --failed)"
+        die "Release workflow failed: gh run view $run --repo $REPO --log-failed (re-run: gh run rerun $run --repo $REPO --failed)"
 
     stage "6/6 GitHub release and Homebrew tap"
     assets=$($GH release view "v$v" --repo "$REPO" --json assets --jq '.assets | length')
@@ -130,11 +142,15 @@ cmd_watch() {
     [ "$code" = 200 ] ||
         die "Homebrew can't download the release (HTTP $code): is $REPO public? $url"
     echo "  anonymous download: HTTP 200 ✓"
-    if command -v brew >/dev/null; then
-        HOMEBREW_NO_ENV_HINTS=1 brew update --quiet >/dev/null
-        grep -q "stable $v" <<<"$(brew info --formula "$TAP_NAME/claude-meter" 2>/dev/null | head -1)" ||
-            die "brew update did not pick up claude-meter $v from $TAP_NAME"
+    # The release is already verified above; a local brew hiccup only warns.
+    if ! command -v brew >/dev/null; then
+        :
+    elif ! HOMEBREW_NO_ENV_HINTS=1 brew update --quiet >/dev/null 2>&1; then
+        echo "  ⚠️  brew update failed locally; check later: brew update && brew info $TAP_NAME/claude-meter"
+    elif grep -q "stable $v" <<<"$(brew info --formula "$TAP_NAME/claude-meter" 2>/dev/null | head -1)"; then
         echo "  brew sees claude-meter $v ✓"
+    else
+        echo "  ⚠️  brew doesn't list $v yet; check later: brew update && brew info $TAP_NAME/claude-meter"
     fi
     echo
     echo "✅ claude-meter v$v is released: https://github.com/$REPO/releases/tag/v$v"
@@ -142,16 +158,51 @@ cmd_watch() {
     echo "   upgrade:  brew upgrade claude-meter               (or --cask)"
 }
 
+# State for on_release_exit: which stage failed and what to undo or resume.
+STAGE="" ORIG_BRANCH="" REL_BRANCH="" REL_PR=""
+
+on_release_exit() {
+    local rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    case $STAGE in
+        pr)
+            # Undo stage 1 when nothing reached GitHub; the branch is ours (preflight
+            # checked it didn't exist), so deleting it loses only the version bump.
+            git checkout -q -- Cargo.toml Cargo.lock 2>/dev/null || true
+            if git ls-remote --exit-code --heads origin "$REL_BRANCH" >/dev/null 2>&1; then
+                echo "↩︎  $REL_BRANCH was pushed. Open its PR by hand, or delete it: git push origin --delete $REL_BRANCH" >&2
+            else
+                git switch -q "$ORIG_BRANCH" 2>/dev/null && git branch -q -D "$REL_BRANCH" 2>/dev/null &&
+                    echo "↩︎  undone: back on $ORIG_BRANCH, $REL_BRANCH deleted" >&2
+            fi
+            ;;
+        checks)
+            git switch -q "$ORIG_BRANCH" 2>/dev/null || true
+            echo "↩︎  $REL_PR is open and not merged. Fix it on $REL_BRANCH and push; once merged:" >&2
+            echo "    git switch main && git pull && make tag && make release-watch" >&2
+            echo "    Or drop it: gh pr close $REL_BRANCH --delete-branch" >&2
+            ;;
+        merged)
+            echo "↩︎  $REL_PR is merged but not tagged. Once main is fixed: git switch main && git pull && make tag && make release-watch" >&2
+            ;;
+    esac
+}
+
 cmd_release() {
     local bump=${1:-patch} cur new branch open pr
     require_clean
-    $GH api "repos/$REPO" --jq .full_name >/dev/null 2>&1 ||
-        die "gh cannot access $REPO: pass GH=\"env GH_TOKEN=\$(gh auth token --user <account>) gh\""
+    [ "$($GH api "repos/$REPO" --jq .permissions.push 2>/dev/null)" = true ] ||
+        die "this gh account can't push to $REPO: pass GH=\"env GH_TOKEN=\$(gh auth token --user <account>) gh\""
     git fetch -q --tags origin main
     cur=$(git show origin/main:Cargo.toml | cargo_version)
     new=$(next_version "$cur" "$bump")
     [[ $new =~ $SEMVER ]] || die "BUMP must be patch, minor, major or X.Y.Z (got '$bump')"
+    ver_gt "$new" "$cur" || die "$new is not newer than $cur, the version on main"
+    ! tag_exists "v$new" || die "tag v$new already exists"
     branch="release/v$new"
+    ! git rev-parse -q --verify "refs/heads/$branch" >/dev/null || die "local branch $branch already exists"
+    ! git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 ||
+        die "branch $branch already exists on origin"
     open=$($GH pr list --repo "$REPO" --state open --json headRefName \
         --jq '[.[] | select(.headRefName | startswith("release/"))] | map(.headRefName) | join(" ")')
     [ -z "$open" ] || die "a release PR is already open ($open): merge or close it first"
@@ -173,12 +224,18 @@ EOF
         [ "$ans" = y ] || die "aborted"
     fi
 
+    ORIG_BRANCH=$(git branch --show-current) REL_BRANCH=$branch
+    trap on_release_exit EXIT
+
     stage "1/6 Release PR"
+    STAGE="pr"
     IN_RELEASE=1 cmd_pr "$new"
     pr=$($GH pr view "$branch" --repo "$REPO" --json url --jq .url)
+    REL_PR=$pr
     echo "  $pr"
 
     stage "2/6 PR checks"
+    STAGE="checks"
     wait_for "checks to start on $branch" 180 pr_has_checks "$branch"
     $GH pr checks "$branch" --repo "$REPO" --watch --fail-fast --interval 15 ||
         die "PR checks failed: $pr"
@@ -187,13 +244,15 @@ EOF
     $GH pr merge "$branch" --repo "$REPO" --merge --delete-branch ||
         die "could not merge $pr (review required?). Merge it, then: git switch main && git pull && make tag && make release-watch"
     wait_for "the PR to be merged" 120 pr_merged "$branch"
+    STAGE="merged"
 
     stage "4/6 Tag"
-    git switch -q main
-    git pull -q --ff-only origin main
+    git switch -q main || die "cannot switch to main"
+    git pull -q --ff-only origin main || die "local main can't fast-forward to origin/main"
     git branch -q -d "$branch" 2>/dev/null || true
     [ "$(cargo_version <Cargo.toml)" = "$new" ] || die "main's Cargo.toml is not at $new after the merge"
     cmd_tag
+    STAGE=""  # tagged: from here a failure is the workflow's, and cmd_watch says how to resume
 
     cmd_watch "$new"
 }
@@ -206,6 +265,6 @@ case ${1:-} in
     pr) cmd_pr "${2:-patch}" ;;
     tag) cmd_tag ;;
     release) cmd_release "${2:-patch}" ;;
-    watch) cmd_watch ;;
+    watch) cmd_watch "${2:-}" ;;
     *) die "usage: $0 pr [patch|minor|major|X.Y.Z] | tag | release [patch|minor|major|X.Y.Z] | watch" ;;
 esac
