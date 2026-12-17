@@ -2,6 +2,7 @@
 
 mod config;
 mod format;
+mod style;
 mod usage;
 
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use jiff::{Timestamp, ZonedDateTime};
+use objc2_foundation::NSAttributedString;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
@@ -18,10 +20,16 @@ use tray_icon::menu::{
 };
 use tray_icon::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-use config::Config;
+use config::{Appearance, Config};
+use style::Surface;
 use usage::{FetchError, Usage};
 
 const PRESETS: [u64; 5] = [15, 30, 60, 120, 300];
+const APPEARANCES: [(Appearance, &str); 3] = [
+    (Appearance::Auto, "Automatic (follow menu bar)"),
+    (Appearance::Light, "Light"),
+    (Appearance::Dark, "Dark"),
+];
 const MAX_BACKOFF_SECS: u64 = 300;
 /// How often the dropdown text is re-rendered so "resets in" / "ago" stay current.
 const TICK: Duration = Duration::from_secs(5);
@@ -67,8 +75,11 @@ fn main() {
         }
         match event {
             // tray-icon requires the status item to be created once the loop is running.
-            Event::NewEvents(StartCause::Init) => match App::new(cfg.refresh_secs) {
-                Ok(a) => app = Some(a),
+            Event::NewEvents(StartCause::Init) => match App::new(&cfg) {
+                Ok(a) => {
+                    style::apply_appearance(cfg.appearance, &a.menu);
+                    app = Some(a);
+                }
                 Err(e) => {
                     eprintln!("claude-meter: cannot create menu bar item: {e}");
                     *control_flow = ControlFlow::Exit;
@@ -98,6 +109,13 @@ fn main() {
                         eprintln!("claude-meter: cannot save config: {err}");
                     }
                     let _ = cmd_tx.send(Cmd::SetInterval(secs));
+                } else if let Some(appearance) = a.appearance_clicked(&e) {
+                    cfg.appearance = appearance;
+                    if let Err(err) = cfg.save() {
+                        eprintln!("claude-meter: cannot save config: {err}");
+                    }
+                    style::apply_appearance(appearance, &a.menu);
+                    a.render();
                 }
             }
             _ => {}
@@ -170,12 +188,9 @@ fn clamp_backoff(secs: u64, interval: u64) -> u64 {
     secs.clamp(interval, MAX_BACKOFF_SECS.max(interval))
 }
 
-/// Indices into `App::rows`.
+/// Indices into `App::rows`, in menu order: session, weekly, Opus, Sonnet, extra usage.
 const SESSION: usize = 0;
 const WEEKLY: usize = 1;
-const OPUS: usize = 2;
-const SONNET: usize = 3;
-const EXTRA: usize = 4;
 
 struct App {
     tray: TrayIcon,
@@ -186,14 +201,19 @@ struct App {
     refresh: MenuItem,
     quit: MenuItem,
     intervals: Vec<(u64, CheckMenuItem)>,
+    appearance: Appearance,
+    appearances: Vec<(Appearance, CheckMenuItem)>,
     last_ok: Option<(Usage, Timestamp)>,
     last_err: Option<String>,
 }
 
 impl App {
-    fn new(refresh_secs: u64) -> Result<App, String> {
+    fn new(cfg: &Config) -> Result<App, String> {
+        let refresh_secs = cfg.refresh_secs;
         let menu = Menu::new();
-        let rows: [MenuItem; 5] = std::array::from_fn(|_| MenuItem::new("", false, None));
+        // Enabled on purpose: AppKit dims disabled items, washing out the colours.
+        // Clicking a usage row does nothing.
+        let rows: [MenuItem; 5] = std::array::from_fn(|_| MenuItem::new("", true, None));
         let status = MenuItem::new("Loading…", false, None);
         let refresh = MenuItem::new("Refresh now", true, None);
         let quit = MenuItem::new("Quit claude-meter", true, None);
@@ -216,21 +236,36 @@ impl App {
             interval_menu.append(item).map_err(|e| e.to_string())?;
         }
 
+        let appearance_menu = Submenu::new("Appearance", true);
+        let appearances: Vec<(Appearance, CheckMenuItem)> = APPEARANCES
+            .iter()
+            .map(|&(a, label)| {
+                (
+                    a,
+                    CheckMenuItem::new(label, true, a == cfg.appearance, None),
+                )
+            })
+            .collect();
+        for (_, item) in &appearances {
+            appearance_menu.append(item).map_err(|e| e.to_string())?;
+        }
+
         // Session and weekly rows are always shown; the rest only when the API returns them.
-        let items: [&dyn IsMenuItem; 8] = [
+        let items: [&dyn IsMenuItem; 9] = [
             &rows[SESSION],
             &rows[WEEKLY],
             &status,
             &PredefinedMenuItem::separator(),
             &refresh,
             &interval_menu,
+            &appearance_menu,
             &PredefinedMenuItem::separator(),
             &quit,
         ];
         menu.append_items(&items).map_err(|e| e.to_string())?;
 
         let tray = TrayIconBuilder::new()
-            .with_title(format::title(None, false))
+            .with_title("✳ —")
             .with_tooltip("Claude Code usage")
             .with_menu(Box::new(menu.clone()))
             .build()
@@ -245,6 +280,8 @@ impl App {
             refresh,
             quit,
             intervals,
+            appearance: cfg.appearance,
+            appearances,
             last_ok: None,
             last_err: None,
         };
@@ -273,43 +310,54 @@ impl App {
         Some(secs)
     }
 
+    /// Returns the newly chosen appearance if `e` was an appearance item.
+    fn appearance_clicked(&mut self, e: &MenuEvent) -> Option<Appearance> {
+        let chosen = self.appearances.iter().find(|(_, i)| e.id == *i.id())?.0;
+        for (a, item) in &self.appearances {
+            item.set_checked(*a == chosen);
+        }
+        self.appearance = chosen;
+        Some(chosen)
+    }
+
     fn render(&mut self) {
         let now = Timestamp::now();
         let usage = self.last_ok.as_ref().map(|(u, _)| u);
-        self.tray
-            .set_title(Some(format::title(usage, self.last_err.is_some())));
+        let theme = style::theme(&self.tray, self.appearance);
 
-        let (five, week, opus, sonnet, extra) = match usage {
-            Some(u) => (
-                u.five_hour.clone(),
-                u.seven_day.clone(),
-                u.seven_day_opus.clone(),
-                u.seven_day_sonnet.clone(),
-                u.extra_usage.as_ref().and_then(format::extra_row),
-            ),
-            None => (None, None, None, None, None),
+        let title = format::title_spans(usage, self.last_err.is_some(), now);
+        self.tray
+            .set_attributed_title(Some(&style::attributed(&title, theme, Surface::MenuBar)));
+        let _ = self.tray.set_tooltip(Some(format::tooltip(usage, now)));
+
+        let rows: [Option<Vec<format::Span>>; 5] = match usage {
+            Some(u) => [
+                Some(format::row_spans("Session (5h)", u.five_hour.as_ref(), now)),
+                Some(format::row_spans(
+                    "Weekly (all models)",
+                    u.seven_day.as_ref(),
+                    now,
+                )),
+                u.seven_day_opus
+                    .as_ref()
+                    .map(|w| format::row_spans("Weekly (Opus)", Some(w), now)),
+                u.seven_day_sonnet
+                    .as_ref()
+                    .map(|w| format::row_spans("Weekly (Sonnet)", Some(w), now)),
+                u.extra_usage.as_ref().and_then(format::extra_row_spans),
+            ],
+            None => [
+                Some(format::row_spans("Session (5h)", None, now)),
+                Some(format::row_spans("Weekly (all models)", None, now)),
+                None,
+                None,
+                None,
+            ],
         };
-        self.set_row(
-            SESSION,
-            Some(format::window_row("Session (5h)", five.as_ref(), now)),
-        );
-        self.set_row(
-            WEEKLY,
-            Some(format::window_row(
-                "Weekly (all models)",
-                week.as_ref(),
-                now,
-            )),
-        );
-        self.set_row(
-            OPUS,
-            opus.map(|w| format::window_row("Weekly (Opus)", Some(&w), now)),
-        );
-        self.set_row(
-            SONNET,
-            sonnet.map(|w| format::window_row("Weekly (Sonnet)", Some(&w), now)),
-        );
-        self.set_row(EXTRA, extra);
+        for (idx, spans) in rows.into_iter().enumerate() {
+            let text = spans.map(|s| style::attributed(&s, theme, Surface::Menu));
+            self.set_row(idx, text.as_deref());
+        }
 
         let status = match (&self.last_err, &self.last_ok) {
             (None, Some((_, at))) => format!("Updated {}", format::ago(*at, now)),
@@ -327,12 +375,12 @@ impl App {
     }
 
     /// Updates a row's text, inserting or removing it to show/hide.
-    fn set_row(&mut self, idx: usize, text: Option<String>) {
+    fn set_row(&mut self, idx: usize, text: Option<&NSAttributedString>) {
         let pos = self.row_visible[..idx].iter().filter(|v| **v).count();
         match (text, self.row_visible[idx]) {
-            (Some(t), true) => self.rows[idx].set_text(t),
+            (Some(t), true) => self.rows[idx].set_attributed_title(Some(t)),
             (Some(t), false) => {
-                self.rows[idx].set_text(t);
+                self.rows[idx].set_attributed_title(Some(t));
                 if self.menu.insert(&self.rows[idx], pos).is_ok() {
                     self.row_visible[idx] = true;
                 }

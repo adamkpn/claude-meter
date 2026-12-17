@@ -3,16 +3,35 @@
 use std::fs;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub const DEFAULT_REFRESH_SECS: u64 = 30;
 pub const MIN_REFRESH_SECS: u64 = 10;
 pub const MAX_REFRESH_SECS: u64 = 24 * 3600;
 
+/// Colour palette for the menu bar text and dropdown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    /// Follow the menu bar's own light/dark appearance.
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     #[serde(default = "default_refresh")]
     pub refresh_secs: u64,
+    #[serde(default, deserialize_with = "lenient_appearance")]
+    pub appearance: Appearance,
+}
+
+/// An unknown appearance value falls back to Auto instead of discarding the whole file.
+fn lenient_appearance<'de, D: Deserializer<'de>>(d: D) -> Result<Appearance, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(Appearance::deserialize(v).unwrap_or_default())
 }
 
 fn default_refresh() -> u64 {
@@ -23,6 +42,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             refresh_secs: DEFAULT_REFRESH_SECS,
+            appearance: Appearance::Auto,
         }
     }
 }
@@ -93,5 +113,19 @@ mod tests {
         );
         assert!(Config::from_json("garbage").is_err());
         assert!(Config::from_json(r#"{"refresh_secs": -5}"#).is_err());
+    }
+
+    #[test]
+    fn appearance() {
+        assert_eq!(
+            Config::from_json("{}").unwrap().appearance,
+            Appearance::Auto
+        );
+        let dark = Config::from_json(r#"{"refresh_secs": 45, "appearance": "dark"}"#).unwrap();
+        assert_eq!((dark.refresh_secs, dark.appearance), (45, Appearance::Dark));
+        let odd = Config::from_json(r#"{"refresh_secs": 45, "appearance": "purple"}"#).unwrap();
+        assert_eq!((odd.refresh_secs, odd.appearance), (45, Appearance::Auto));
+        let json = serde_json::to_string(&dark).unwrap();
+        assert_eq!(json, r#"{"refresh_secs":45,"appearance":"dark"}"#);
     }
 }

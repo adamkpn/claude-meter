@@ -3,14 +3,34 @@
 Claude Code plan usage in the macOS menu bar: the same numbers as `/usage` in Claude Code.
 
 ```
-✳ 42% · 18%          ← 5-hour session · weekly (all models)
+✳ 35% (2h13m)  72% (week · Sun 09:00)
+  │    │        │         └ when the weekly limit resets (adds the date when 6+ days away)
+  │    │        └ weekly usage, all models
+  │    └ time left until the 5-hour session resets
+  └ session usage
 ```
 
+Percentages are coloured by how close you are to the limit:
+
+| Colour | Usage |
+|---|---|
+| green | below 50% |
+| yellow | 50 to 74% (a darker amber on a light menu bar, for contrast) |
+| orange | 75 to 89% |
+| red | 90% and above |
+
 The dropdown shows:
-- each limit with a bar and its reset time: session (5h), weekly all models, weekly Opus and weekly Sonnet (the last two only when your plan reports them)
-- extra usage spend, when enabled
+- each limit with a coloured bar, its percentage and its reset time: session (5h), weekly all models, weekly Opus and weekly Sonnet (the last two only when your plan reports them)
+- extra usage spend, when enabled and non-zero
 - when it last updated, or the current error
-- Refresh now, the Refresh interval submenu, and Quit
+- Refresh now, Refresh interval, Appearance, and Quit
+
+Hovering the menu bar item shows the same numbers as plain text.
+
+**Appearance** picks the colour palette: Automatic (follows the menu bar, the default), Light or Dark.
+macOS draws the menu bar background itself, so forcing Light on a dark menu bar (or Dark on a light one)
+also changes the text colour against it. The choice is saved as `"appearance": "auto" | "light" | "dark"`
+in the config file below.
 
 ## Requirements
 
