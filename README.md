@@ -139,9 +139,11 @@ make release BUMP=minor       # or patch / major / 1.2.3; YES=1 skips the confir
 | 5. Release workflow | | the `Release` run for the tag: build, security, publish, tap |
 | 6. Verify | release has its 4 files, the tap's formula and cask name the new version, the tarball downloads anonymously, `brew update` sees it | the tap commit (up to 2 min) |
 
-It stops with the next command to run if a stage fails. If the merge needs a review, merge by hand, then
-run `git switch main && git pull && make tag && make release-watch`. `make release-watch` re-runs stages 5-6
-for the version on `main`.
+Before stage 1 it checks that your `gh` account can push to the repo and that the version is newer than
+`main`'s. If stage 1 fails before anything is pushed, it undoes the bump and puts you back on your branch.
+After that, a failure stops with the next command to run. For example, if the merge needs a review, merge by
+hand, then run `git switch main && git pull && make tag && make release-watch`. `make release-watch` re-runs
+stages 5-6 for the version on `origin/main`, or `WATCH=X.Y.Z`.
 
 The same steps by hand:
 
