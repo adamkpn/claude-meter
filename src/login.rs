@@ -50,6 +50,34 @@ pub fn enable() -> Result<(), String> {
     fs::write(&p, plist_xml(&stable_exe(&exe))).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// Re-points our agent at this copy when the program it names is gone, e.g.
+/// after `claude-meter.app` became `Claude Meter.app` or the app was moved.
+/// An agent naming another copy that still exists is left alone.
+pub fn repair() -> Result<(), String> {
+    let Some(p) = plist_path() else {
+        return Ok(());
+    };
+    let Ok(xml) = fs::read_to_string(&p) else {
+        return Ok(()); // Start at Login is off
+    };
+    match program_of(&xml) {
+        Some(program) if Path::new(&program).exists() => Ok(()),
+        _ => enable(),
+    }
+}
+
+/// The program path in a plist written by `plist_xml`.
+fn program_of(xml: &str) -> Option<String> {
+    let (_, rest) = xml.split_once("<key>ProgramArguments</key><array><string>")?;
+    let (program, _) = rest.split_once("</string>")?;
+    Some(
+        program
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&"),
+    )
+}
+
 pub fn disable() -> Result<(), String> {
     let p = plist_path().ok_or("no home directory")?;
     match fs::remove_file(&p) {
@@ -101,15 +129,15 @@ mod tests {
     #[test]
     fn stable_path() {
         let cellar = Path::new(
-            "/opt/homebrew/Cellar/claude-meter/0.1.0/claude-meter.app/Contents/MacOS/claude-meter",
+            "/opt/homebrew/Cellar/claude-meter/1.1.0/Claude Meter.app/Contents/MacOS/claude-meter",
         );
         assert_eq!(
             stable_exe(cellar),
             Path::new(
-                "/opt/homebrew/opt/claude-meter/claude-meter.app/Contents/MacOS/claude-meter"
+                "/opt/homebrew/opt/claude-meter/Claude Meter.app/Contents/MacOS/claude-meter"
             )
         );
-        let app = Path::new("/Applications/claude-meter.app/Contents/MacOS/claude-meter");
+        let app = Path::new("/Applications/Claude Meter.app/Contents/MacOS/claude-meter");
         assert_eq!(stable_exe(app), app);
     }
 
@@ -119,5 +147,7 @@ mod tests {
         assert!(xml.contains("<string>/tmp/A&amp;B/claude-meter</string>"));
         assert!(xml.contains(&format!("<string>{LABEL}</string>")));
         assert!(xml.contains("<key>RunAtLoad</key><true/>"));
+        assert_eq!(program_of(&xml).as_deref(), Some("/tmp/A&B/claude-meter"));
+        assert_eq!(program_of("<plist/>"), None);
     }
 }

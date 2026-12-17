@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds claude-meter.app: a menu-bar-only bundle (LSUIElement, no Dock icon)
+# Builds "Claude Meter.app": a menu-bar-only bundle (LSUIElement, no Dock icon)
 # suitable for /Applications and Login Items.
 #
-#   scripts/bundle.sh             build for this Mac, write target/claude-meter.app
+#   scripts/bundle.sh             build for this Mac, write "target/Claude Meter.app"
 #   scripts/bundle.sh BIN APP     wrap an existing binary (make dist: universal) as APP
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +11,7 @@ if [ $# -eq 0 ]; then
   # Pin the target dir so a CARGO_TARGET_DIR / build.target-dir override can't move the binary.
   cargo build --release --target-dir target
   bin=target/release/claude-meter
-  app=target/claude-meter.app
+  app="target/Claude Meter.app"
 elif [ $# -eq 2 ]; then
   bin=$1
   app=$2
@@ -34,7 +34,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>claude-meter</string>
+  <key>CFBundleName</key><string>Claude Meter</string>
+  <key>CFBundleDisplayName</key><string>Claude Meter</string>
   <key>CFBundleIdentifier</key><string>io.github.adamkpn.claude-meter</string>
   <key>CFBundleExecutable</key><string>claude-meter</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

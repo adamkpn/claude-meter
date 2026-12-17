@@ -237,7 +237,7 @@ impl App {
         let rows: [MenuItem; 5] = std::array::from_fn(|_| MenuItem::new("", true, None));
         let status = MenuItem::new("Loading…", false, None);
         let refresh = MenuItem::new("Refresh now", true, None);
-        let quit = MenuItem::new("Quit claude-meter", true, None);
+        let quit = MenuItem::new("Quit Claude Meter", true, None);
         let version = MenuItem::new(format!("Version {}", build_version()), false, None);
         let login = CheckMenuItem::new("Start at Login", true, false, None);
 
@@ -319,6 +319,9 @@ impl App {
             last_ok: None,
             last_err: None,
         };
+        if let Err(err) = login::repair() {
+            eprintln!("claude-meter: cannot repair Start at Login: {err}");
+        }
         app.sync_login();
         app.render();
         Ok(app)

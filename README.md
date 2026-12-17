@@ -48,7 +48,7 @@ If `brew services start claude-meter` already starts it at login, the item shows
 
 ## Install with Homebrew
 
-The formula and the cask both install the same universal (Apple Silicon and Intel) `claude-meter.app`
+The formula and the cask both install the same universal (Apple Silicon and Intel) `Claude Meter.app`
 from the GitHub release. Pick one:
 
 ```sh
@@ -79,7 +79,7 @@ Every fetch is logged to stderr (`[13:05:47] fetch: ok`). Run `make` to list all
 ## Install from source as an app (no Dock icon, survives reboots)
 
 ```sh
-make install    # builds the .app, quits a running copy, replaces /Applications/claude-meter.app, launches it
+make install    # builds the .app, quits a running copy, replaces "/Applications/Claude Meter.app", launches it
 ```
 
 `make install` deletes the old bundle before copying the new one. Writing a rebuilt binary over the

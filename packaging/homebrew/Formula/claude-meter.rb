@@ -14,13 +14,13 @@ class ClaudeMeter < Formula
   depends_on macos: :monterey
 
   def install
-    prefix.install "claude-meter.app"
-    bin.install_symlink prefix/"claude-meter.app/Contents/MacOS/claude-meter"
+    prefix.install "Claude Meter.app"
+    bin.install_symlink prefix/"Claude Meter.app/Contents/MacOS/claude-meter"
   end
 
   # Restarted only if it crashes, so Quit from its menu stays quit until next login.
   service do
-    run [opt_prefix/"claude-meter.app/Contents/MacOS/claude-meter"]
+    run [opt_prefix/"Claude Meter.app/Contents/MacOS/claude-meter"]
     keep_alive successful_exit: false
     process_type :interactive
   end
@@ -28,7 +28,7 @@ class ClaudeMeter < Formula
   def caveats
     <<~EOS
       Open it:
-        open #{opt_prefix}/claude-meter.app
+        open "#{opt_prefix}/Claude Meter.app"
       then tick Settings > Start at Login in its menu, or instead start it now
       and at every login with:
         brew services start claude-meter
