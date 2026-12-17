@@ -1,0 +1,152 @@
+# Builds the universal macOS release files and publishes them as a GitHub
+# release, then points the Homebrew formula and cask at it. Push a tag that
+# matches the Cargo.toml version (v0.1.0; `make tag` does this) to release;
+# run it manually to build without publishing (the files are uploaded as an
+# artifact either way).
+#
+# Third-party build code never shares a runner with write access: `build`
+# compiles with a read-only token and no secrets; `publish` and `tap` only
+# download the finished files. `security` (security.yml) must pass too, so
+# every published release was scanned when it was made.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Makefile pins the toolchain (RUST_TOOLCHAIN), so CI and a local
+      # `make dist` build with the same compiler.
+      - name: Install Rust toolchain
+        run: |
+          make toolchain
+          rustup default "$(make -s rust-version)"
+
+      - name: Check tag matches Cargo.toml version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(make -s version)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+            exit 1
+          fi
+
+      - name: Verify (fmt, clippy, test, build)
+        run: make verify
+
+      - name: Build release files
+        run: make dist
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: claude-meter-macos-universal
+          path: |
+            target/dist/*.tar.gz
+            target/dist/*.zip
+            target/dist/*.sha256
+            target/dist/homebrew/
+          if-no-files-found: error
+
+  security:
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [build, security]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: claude-meter-macos-universal
+          path: dist
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/*.tar.gz dist/*.zip dist/*.sha256 \
+            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+
+  # Copies Formula/claude-meter.rb (tarball) and Casks/claude-meter.rb (app
+  # zip), rendered by `make dist` from packaging/homebrew/, into
+  # <owner>/homebrew-tap. HOMEBREW_TAP_DEPLOY_KEY is a deploy key with write
+  # access to the tap repo only, and only this job sees it. Without it the job
+  # fails (after the release is published), so a missed tap update is visible.
+  tap:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    # One tap update at a time across all tags, so two quick releases can't
+    # race on the same files or reject each other's push.
+    concurrency:
+      group: homebrew-tap
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: claude-meter-macos-universal
+          path: dist
+
+      - name: Update Homebrew tap
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          TAP_REPO: ${{ github.repository_owner }}/homebrew-tap
+        run: |
+          if [ -z "$TAP_KEY" ]; then
+            echo "::error::HOMEBREW_TAP_DEPLOY_KEY not set: the release is published but $TAP_REPO was not updated"
+            exit 1
+          fi
+          version="${GITHUB_REF_NAME#v}"
+          for f in Formula/claude-meter.rb Casks/claude-meter.rb; do
+            if ! grep -q "$version" "dist/homebrew/$f"; then
+              echo "::error::dist/homebrew/$f is not for $version"
+              exit 1
+            fi
+          done
+          ssh_dir="$RUNNER_TEMP/tap-ssh"
+          mkdir -m 700 "$ssh_dir"
+          trap 'rm -rf "$ssh_dir"' EXIT
+          (umask 077 && printf '%s\n' "$TAP_KEY" > "$ssh_dir/key")
+          # GitHub's published host key (api.github.com/meta), not trust-on-first-use.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
+          git clone --depth 1 "git@github.com:$TAP_REPO.git" "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula" "$RUNNER_TEMP/tap/Casks"
+          cp dist/homebrew/Formula/claude-meter.rb "$RUNNER_TEMP/tap/Formula/"
+          cp dist/homebrew/Casks/claude-meter.rb "$RUNNER_TEMP/tap/Casks/"
+          cd "$RUNNER_TEMP/tap"
+          git add Formula/claude-meter.rb Casks/claude-meter.rb
+          if git diff --cached --quiet; then
+            echo "Formula and cask already at $version"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "claude-meter $version"
+          git push

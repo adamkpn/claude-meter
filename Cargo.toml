@@ -1,0 +1,23 @@
+[package]
+name = "claude-meter"
+version = "0.1.0"
+edition = "2024"
+description = "macOS menu bar app showing Claude Code plan usage"
+license = "MIT"
+
+[dependencies]
+tray-icon = "0.28"
+tao = "0.38"
+ureq = { version = "3.6", features = ["json", "platform-verifier"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jiff = "1.1"
+dirs = "7"
+# AppKit bindings for coloured attributed titles; same versions tray-icon/muda use.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSAttributedString", "NSDictionary", "NSString"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSAppearance", "NSApplication", "NSAttributedString", "NSButton", "NSCell", "NSColor", "NSControl", "NSFont", "NSFontDescriptor", "NSMenu", "NSParagraphStyle", "NSResponder", "NSStatusItem", "NSStringDrawing", "NSText", "NSView"] }
+
+[profile.release]
+strip = true
+lto = "thin"
