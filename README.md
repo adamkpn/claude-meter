@@ -3,8 +3,8 @@
 Claude Code plan usage in the macOS menu bar: the same numbers as `/usage` in Claude Code.
 
 ```
-✳ 35% (2h13m)  72% (week · Sun 09:00)
-  │    │        │         └ when the weekly limit resets (weekday and time)
+✳ 35% (2h13m)  72% (week · 20 Dec 09:00)
+  │    │        │         └ when the weekly limit resets (day, month and time)
   │    │        └ weekly usage, all models
   │    └ time left until the 5-hour session resets
   └ session usage
@@ -90,7 +90,7 @@ To start it at login, tick **Settings → Start at Login** in its menu.
 
 ## Refresh interval
 
-The default is **60 s**. Change it from the menu (**Settings → Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
+The default is **2 minutes**. Change it from the menu (**Settings → Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
 `~/Library/Application Support/claude-meter/config.json`:
 
 ```json
