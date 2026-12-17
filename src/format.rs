@@ -94,19 +94,14 @@ pub fn short_left(at: Timestamp, now: Timestamp) -> String {
     }
 }
 
-/// Weekly reset as `Sun 09:00`; adds the day of month (`Thu 24 09:00`) when the
-/// reset is 6+ days out and the weekday alone would read as today.
+/// Weekly reset as weekday and time only (`Sun 09:00`), never the date.
 fn weekly_when(at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
-    let secs = at.duration_since(now).as_secs();
-    if secs <= 0 {
+    if at.duration_since(now).as_secs() <= 0 {
         return "now".into();
     }
-    let fmt = if secs >= 6 * 86_400 {
-        "%a %-d %H:%M"
-    } else {
-        "%a %H:%M"
-    };
-    at.to_zoned_datetime(tz.clone()).strftime(fmt).to_string()
+    at.to_zoned_datetime(tz.clone())
+        .strftime("%a %H:%M")
+        .to_string()
 }
 
 /// Menu bar: `✳ 35% (2h13m)  72% (week · Sun 09:00)`, plus ` ⚠` when stale.
@@ -365,10 +360,10 @@ mod tests {
             weekly_when(t("2026-12-17T18:00:00Z"), now, &utc),
             "Thu 18:00"
         );
-        // 6+ days out lands on today's weekday: add the date.
+        // A week out: still the weekday only, no date.
         assert_eq!(
             weekly_when(t("2026-12-24T09:00:00Z"), now, &utc),
-            "Thu 24 09:00"
+            "Thu 09:00"
         );
         assert_eq!(weekly_when(t("2026-12-17T11:00:00Z"), now, &utc), "now");
         let plus2 = TimeZone::fixed(Offset::constant(2));

@@ -4,7 +4,7 @@ Claude Code plan usage in the macOS menu bar: the same numbers as `/usage` in Cl
 
 ```
 ✳ 35% (2h13m)  72% (week · Sun 09:00)
-  │    │        │         └ when the weekly limit resets (adds the date when 6+ days away)
+  │    │        │         └ when the weekly limit resets (weekday and time)
   │    │        └ weekly usage, all models
   │    └ time left until the 5-hour session resets
   └ session usage
@@ -34,11 +34,32 @@ in the config file below.
 
 ## Requirements
 
-- macOS, with Claude Code signed in with a Claude subscription (`claude` → `/login`).
+- macOS 12 or later, with Claude Code signed in with a Claude subscription (`claude` → `/login`).
   API-key, Bedrock and gateway logins have no plan limits to show.
-- Rust (`brew install rust`).
+- To build from source: Rust (`brew install rust`).
 
-## Run
+## Install with Homebrew
+
+The formula and the cask both install the same universal (Apple Silicon and Intel) `claude-meter.app`
+from the GitHub release. Pick one:
+
+```sh
+brew install adamkpn/tap/claude-meter          # formula: app inside Homebrew's prefix
+brew services start claude-meter               # start it now and at every login
+
+brew install --cask adamkpn/tap/claude-meter   # cask: app in /Applications
+```
+
+- **Formula:** no Gatekeeper prompt. `brew services start claude-meter` starts it at login and restarts it
+  if it crashes (Quit from its menu keeps it quit until the next login). `brew upgrade` then
+  `brew services restart claude-meter` runs the new version.
+- **Cask:** the app is in `/Applications` and Spotlight. It is not notarized, so the first time
+  you open it after an install or upgrade, macOS may block it: click **Open Anyway** in
+  *System Settings → Privacy & Security*. `brew uninstall --cask --zap claude-meter` also removes the config.
+
+Install only one of them. To switch, uninstall the other first (see Uninstall).
+
+## Run from source
 
 ```sh
 make run        # = cargo run --release
@@ -46,7 +67,7 @@ make run        # = cargo run --release
 
 Every fetch is logged to stderr (`[13:05:47] fetch: ok`). Run `make` to list all targets.
 
-## Install as an app (no Dock icon, survives reboots)
+## Install from source as an app (no Dock icon, survives reboots)
 
 ```sh
 make install    # builds the .app, quits a running copy, replaces /Applications/claude-meter.app, launches it
@@ -101,11 +122,23 @@ git switch main && git pull
 make tag                      # tags main as vX.Y.Z and pushes the tag
 ```
 
+Pushing the tag starts `.github/workflows/release.yml`. It runs `make verify`, `make dist` (a universal
+build with the Rust toolchain pinned in the Makefile) and `make security`, publishes the GitHub release,
+and copies the rendered `Formula/claude-meter.rb` and `Casks/claude-meter.rb` (templates in
+`packaging/homebrew/`) into [adamkpn/homebrew-tap](https://github.com/adamkpn/homebrew-tap). The tap step needs
+the repo secret `HOMEBREW_TAP_DEPLOY_KEY`: the private half of a deploy key with write access to the
+tap repo only. Without it, the step is skipped.
+
+`make dist` builds the same release files locally in `target/dist/` (`make toolchain` installs the pinned
+toolchain first).
+
 `release-pr` uses `gh`. If your active `gh` account can't reach the repo, pass `GH="env GH_TOKEN=$(gh auth token --user <account>) gh"`.
 
 ## Uninstall
 
 ```sh
-make uninstall   # quit and remove the .app, keep the config
+brew services stop claude-meter && brew uninstall claude-meter   # formula: stop the login service first
+brew uninstall --cask --zap claude-meter                         # cask, and its config
+make uninstall   # from source: quit and remove the .app, keep the config
 make purge       # also delete ~/Library/Application Support/claude-meter/ (asks first)
 ```

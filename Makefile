@@ -12,6 +12,19 @@ CONFIG_DIR  := $(HOME)/Library/Application Support/$(APP)
 BUMP        ?= patch
 SEVERITY    ?= HIGH,CRITICAL
 SEC_OUT     := target/security
+DIST        := target/dist
+PKG         := $(APP)-$(VERSION)
+TARGETS     := aarch64-apple-darwin x86_64-apple-darwin
+TARGET_LIST := aarch64-apple-darwin,x86_64-apple-darwin
+REPO_URL    := https://github.com/adamkpn/$(APP)
+
+# dist builds with this pinned rustup toolchain (CI uses the same), so a release
+# doesn't depend on whichever rustc is first in PATH. A Homebrew cargo ignores
+# rustup targets, so dist puts the toolchain's own bin directory first.
+RUST_TOOLCHAIN ?= 1.100.1
+# Lazy (=) so only dist looks it up; empty when the toolchain isn't installed
+# (RUSTUP_AUTO_INSTALL=0 stops rustup from silently downloading it).
+TOOLCHAIN_BIN   = $(shell p=$$(RUSTUP_AUTO_INSTALL=0 rustup which --toolchain $(RUST_TOOLCHAIN) rustc 2>/dev/null) && dirname "$$p")
 
 # Scanners run as throwaway containers with pinned versions — nothing to install.
 # The named volume caches Trivy's vulnerability DB between runs.
@@ -31,7 +44,7 @@ help: ## Show this help
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5); next } \
 		/^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2 }' \
 		$(MAKEFILE_LIST)
-	@printf "\n\033[2mVars: BUMP INSTALL_DIR SEVERITY TRIVY_IMAGE GITLEAKS_IMAGE   (version $(VERSION))\033[0m\n\n"
+	@printf "\n\033[2mVars: BUMP INSTALL_DIR RUST_TOOLCHAIN SEVERITY TRIVY_IMAGE GITLEAKS_IMAGE   (version $(VERSION))\033[0m\n\n"
 
 ##@ 🏗️ Build
 
@@ -40,6 +53,35 @@ build: ## Build the optimized binary (target/release/claude-meter)
 
 bundle: ## Build target/claude-meter.app (menu-bar only, ad-hoc signed)
 	./scripts/bundle.sh
+
+toolchain: ## Install the pinned Rust toolchain and both macOS targets (for dist)
+	rustup toolchain install $(RUST_TOOLCHAIN) --profile minimal \
+		--component clippy,rustfmt --target $(TARGET_LIST)
+
+dist: ## Universal .app as tarball (formula) + zip (cask) + sha256s + Homebrew files in target/dist
+	@[ -n "$(TOOLCHAIN_BIN)" ] || { echo "❌ Rust $(RUST_TOOLCHAIN) missing: make toolchain"; exit 1; }
+	@for t in $(TARGETS); do \
+		PATH="$(TOOLCHAIN_BIN):$$PATH" cargo build --release --locked --target $$t || exit 1; \
+	done
+	rm -rf $(DIST) && mkdir -p $(DIST)/$(PKG)
+	lipo -create $(foreach t,$(TARGETS),target/$(t)/release/$(APP)) -output $(DIST)/$(APP)
+	./scripts/bundle.sh $(DIST)/$(APP) $(DIST)/$(PKG)/$(APP).app
+	cp README.md $(DIST)/$(PKG)/
+	COPYFILE_DISABLE=1 tar -C $(DIST) -czf $(DIST)/$(PKG)-macos-universal.tar.gz $(PKG)
+	cd $(DIST)/$(PKG) && ditto -c -k --norsrc --noextattr --noqtn --keepParent $(APP).app ../$(PKG)-macos-app.zip
+	cd $(DIST) && for f in $(PKG)-macos-universal.tar.gz $(PKG)-macos-app.zip; do \
+		shasum -a 256 $$f > $$f.sha256 || exit 1; \
+	done
+	@tar_sha=$$(cut -d ' ' -f 1 $(DIST)/$(PKG)-macos-universal.tar.gz.sha256); \
+	zip_sha=$$(cut -d ' ' -f 1 $(DIST)/$(PKG)-macos-app.zip.sha256); \
+	for f in Formula/$(APP).rb Casks/$(APP).rb; do \
+		mkdir -p $(DIST)/homebrew/$$(dirname $$f); \
+		sed -e "s/@VERSION@/$(VERSION)/g" -e "s/@TAR_SHA256@/$$tar_sha/" -e "s/@ZIP_SHA256@/$$zip_sha/" \
+			packaging/homebrew/$$f > $(DIST)/homebrew/$$f || exit 1; \
+		if grep -n '@[A-Z0-9_]*@' $(DIST)/homebrew/$$f; then echo "❌ unfilled placeholder in $$f"; exit 1; fi; \
+	done
+	@lipo -info $(DIST)/$(PKG)/$(APP).app/Contents/MacOS/$(APP)
+	@ls -1 $(DIST)/*.tar.gz* $(DIST)/*.zip* $(DIST)/homebrew/*/*
 
 ##@ 🧪 Test
 
@@ -88,11 +130,15 @@ purge: uninstall ## Uninstall and delete the config too (asks for confirmation f
 version: ## Print the version in Cargo.toml
 	@echo $(VERSION)
 
+rust-version: ## Print the pinned Rust toolchain used by dist and CI
+	@echo $(RUST_TOOLCHAIN)
+
 release-pr: ## Bump the version on release/vX.Y.Z off origin/main, verify, push and open a PR (BUMP=patch|minor|major|X.Y.Z)
 	./scripts/release.sh pr $(BUMP)
 
-tag: ## After the release PR merges: tag main as vX.Y.Z and push the tag
+tag: ## After the release PR merges: tag main as vX.Y.Z and push it (CI publishes the release + tap)
 	./scripts/release.sh tag
+	@echo "release workflow: $(REPO_URL)/actions/workflows/release.yml"
 
 ##@ 🔒 Security
 
@@ -136,6 +182,6 @@ require-docker:
 
 # Every target, no exceptions — a directory sharing a target name would make
 # make treat that target as already up to date.
-.PHONY: help build bundle test verify lint fmt fmt-check run install uninstall purge \
-	version release-pr tag audit scan-fs scan-secrets sbom security security-full \
+.PHONY: help build bundle toolchain dist test verify lint fmt fmt-check run install uninstall purge \
+	version rust-version release-pr tag audit scan-fs scan-secrets sbom security security-full \
 	clean require-docker

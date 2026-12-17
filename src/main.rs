@@ -45,6 +45,12 @@ enum Cmd {
 }
 
 fn main() {
+    // For `brew test` and bug reports; any other argument is ignored.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("claude-meter {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
     let cfg = Config::load();
 
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
