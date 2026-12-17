@@ -5,8 +5,10 @@
 SHELL := /bin/sh
 
 APP         := claude-meter
+# The .app's name is what Finder, Spotlight and /Applications show; the binary stays $(APP).
+APP_NAME    := Claude Meter
 VERSION     := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-BUNDLE      := target/$(APP).app
+BUNDLE      := target/$(APP_NAME).app
 INSTALL_DIR ?= /Applications
 CONFIG_DIR  := $(HOME)/Library/Application Support/$(APP)
 LOGIN_AGENT := $(HOME)/Library/LaunchAgents/io.github.adamkpn.$(APP).plist
@@ -15,6 +17,7 @@ SEVERITY    ?= HIGH,CRITICAL
 SEC_OUT     := target/security
 DIST        := target/dist
 PKG         := $(APP)-$(VERSION)
+ICONSET     := target/icon/AppIcon.iconset
 TARGETS     := aarch64-apple-darwin x86_64-apple-darwin
 TARGET_LIST := aarch64-apple-darwin,x86_64-apple-darwin
 REPO_URL    := https://github.com/adamkpn/$(APP)
@@ -52,8 +55,19 @@ help: ## Show this help
 build: ## Build the optimized binary (target/release/claude-meter)
 	cargo build --release
 
-bundle: ## Build target/claude-meter.app (menu-bar only, ad-hoc signed)
+bundle: ## Build "target/Claude Meter.app" (menu-bar only, ad-hoc signed)
 	./scripts/bundle.sh
+
+icon: ## Redraw packaging/AppIcon.icns from packaging/make-icon.swift (needs Xcode CLT)
+	rm -rf $(ICONSET) && mkdir -p $(ICONSET)
+	swift packaging/make-icon.swift target/icon/icon-1024.png
+	@for s in 16 32 128 256 512; do \
+		sips -z $$s $$s target/icon/icon-1024.png --out $(ICONSET)/icon_$${s}x$${s}.png >/dev/null || exit 1; \
+		d=$$((s * 2)); \
+		sips -z $$d $$d target/icon/icon-1024.png --out $(ICONSET)/icon_$${s}x$${s}@2x.png >/dev/null || exit 1; \
+	done
+	iconutil -c icns $(ICONSET) -o packaging/AppIcon.icns
+	@echo "wrote packaging/AppIcon.icns"
 
 toolchain: ## Install the pinned Rust toolchain and both macOS targets (for dist)
 	rustup toolchain install $(RUST_TOOLCHAIN) --profile minimal \
@@ -66,10 +80,10 @@ dist: ## Universal .app as tarball (formula) + zip (cask) + sha256s + Homebrew f
 	done
 	rm -rf $(DIST) && mkdir -p $(DIST)/$(PKG)
 	lipo -create $(foreach t,$(TARGETS),target/$(t)/release/$(APP)) -output $(DIST)/$(APP)
-	./scripts/bundle.sh $(DIST)/$(APP) $(DIST)/$(PKG)/$(APP).app
+	./scripts/bundle.sh $(DIST)/$(APP) "$(DIST)/$(PKG)/$(APP_NAME).app"
 	cp README.md $(DIST)/$(PKG)/
 	COPYFILE_DISABLE=1 tar -C $(DIST) -czf $(DIST)/$(PKG)-macos-universal.tar.gz $(PKG)
-	cd $(DIST)/$(PKG) && ditto -c -k --norsrc --noextattr --noqtn --keepParent $(APP).app ../$(PKG)-macos-app.zip
+	cd $(DIST)/$(PKG) && ditto -c -k --norsrc --noextattr --noqtn --keepParent "$(APP_NAME).app" ../$(PKG)-macos-app.zip
 	cd $(DIST) && for f in $(PKG)-macos-universal.tar.gz $(PKG)-macos-app.zip; do \
 		shasum -a 256 $$f > $$f.sha256 || exit 1; \
 	done
@@ -81,7 +95,7 @@ dist: ## Universal .app as tarball (formula) + zip (cask) + sha256s + Homebrew f
 			packaging/homebrew/$$f > $(DIST)/homebrew/$$f || exit 1; \
 		if grep -n '@[A-Z0-9_]*@' $(DIST)/homebrew/$$f; then echo "❌ unfilled placeholder in $$f"; exit 1; fi; \
 	done
-	@lipo -info $(DIST)/$(PKG)/$(APP).app/Contents/MacOS/$(APP)
+	@lipo -info "$(DIST)/$(PKG)/$(APP_NAME).app/Contents/MacOS/$(APP)"
 	@ls -1 $(DIST)/*.tar.gz* $(DIST)/*.zip* $(DIST)/homebrew/*/*
 
 ##@ 🧪 Test
@@ -110,16 +124,16 @@ run: ## Run from source with fetch logging on stderr
 
 ##@ 📲 Install
 
-install: bundle ## Install the .app to /Applications and launch it (quits a running copy first)
+install: bundle ## Install "Claude Meter.app" to /Applications and launch it (quits a running copy first)
 	@pkill -x $(APP) 2>/dev/null && sleep 1 || true
-	rm -rf "$(INSTALL_DIR)/$(APP).app"
-	ditto $(BUNDLE) "$(INSTALL_DIR)/$(APP).app"
-	open "$(INSTALL_DIR)/$(APP).app"
-	@echo "✅ installed $(INSTALL_DIR)/$(APP).app — tick Settings → Start at Login in its menu to start at login"
+	rm -rf "$(INSTALL_DIR)/$(APP_NAME).app" "$(INSTALL_DIR)/$(APP).app"
+	ditto "$(BUNDLE)" "$(INSTALL_DIR)/$(APP_NAME).app"
+	open "$(INSTALL_DIR)/$(APP_NAME).app"
+	@echo "✅ installed $(INSTALL_DIR)/$(APP_NAME).app — tick Settings → Start at Login in its menu to start at login"
 
 uninstall: ## Quit and remove the .app from /Applications and its Start at Login agent (keeps your config)
 	@pkill -x $(APP) 2>/dev/null || true
-	rm -rf "$(INSTALL_DIR)/$(APP).app"
+	rm -rf "$(INSTALL_DIR)/$(APP_NAME).app" "$(INSTALL_DIR)/$(APP).app"
 	rm -f "$(LOGIN_AGENT)"
 
 purge: uninstall ## Uninstall and delete the config too (asks for confirmation first)
@@ -184,6 +198,6 @@ require-docker:
 
 # Every target, no exceptions — a directory sharing a target name would make
 # make treat that target as already up to date.
-.PHONY: help build bundle toolchain dist test verify lint fmt fmt-check run install uninstall purge \
+.PHONY: help build bundle icon toolchain dist test verify lint fmt fmt-check run install uninstall purge \
 	version rust-version release-pr tag audit scan-fs scan-secrets sbom security security-full \
 	clean require-docker

@@ -5,7 +5,7 @@ cask "claude-meter" do
   sha256 "@ZIP_SHA256@"
 
   url "https://github.com/adamkpn/claude-meter/releases/download/v#{version}/claude-meter-#{version}-macos-app.zip"
-  name "claude-meter"
+  name "Claude Meter"
   desc "Claude Code plan usage in the menu bar"
   homepage "https://github.com/adamkpn/claude-meter"
 
@@ -16,7 +16,7 @@ cask "claude-meter" do
 
   depends_on macos: :monterey
 
-  app "claude-meter.app"
+  app "Claude Meter.app"
 
   uninstall quit: "io.github.adamkpn.claude-meter"
 
