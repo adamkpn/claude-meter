@@ -138,6 +138,9 @@ and copies the rendered `Formula/claude-meter.rb` and `Casks/claude-meter.rb` (t
 the repo secret `HOMEBREW_TAP_DEPLOY_KEY`: the private half of a deploy key with write access to the
 tap repo only. Without it, the step is skipped.
 
+The app icon is `packaging/AppIcon.icns`, drawn by `packaging/make-icon.swift`. After editing the script,
+run `make icon` (needs the Xcode command line tools) and commit the new `.icns`.
+
 `make dist` builds the same release files locally in `target/dist/` (`make toolchain` installs the pinned
 toolchain first).
 

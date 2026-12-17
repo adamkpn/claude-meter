@@ -15,6 +15,7 @@ SEVERITY    ?= HIGH,CRITICAL
 SEC_OUT     := target/security
 DIST        := target/dist
 PKG         := $(APP)-$(VERSION)
+ICONSET     := target/icon/AppIcon.iconset
 TARGETS     := aarch64-apple-darwin x86_64-apple-darwin
 TARGET_LIST := aarch64-apple-darwin,x86_64-apple-darwin
 REPO_URL    := https://github.com/adamkpn/$(APP)
@@ -54,6 +55,17 @@ build: ## Build the optimized binary (target/release/claude-meter)
 
 bundle: ## Build target/claude-meter.app (menu-bar only, ad-hoc signed)
 	./scripts/bundle.sh
+
+icon: ## Redraw packaging/AppIcon.icns from packaging/make-icon.swift (needs Xcode CLT)
+	rm -rf $(ICONSET) && mkdir -p $(ICONSET)
+	swift packaging/make-icon.swift target/icon/icon-1024.png
+	@for s in 16 32 128 256 512; do \
+		sips -z $$s $$s target/icon/icon-1024.png --out $(ICONSET)/icon_$${s}x$${s}.png >/dev/null || exit 1; \
+		d=$$((s * 2)); \
+		sips -z $$d $$d target/icon/icon-1024.png --out $(ICONSET)/icon_$${s}x$${s}@2x.png >/dev/null || exit 1; \
+	done
+	iconutil -c icns $(ICONSET) -o packaging/AppIcon.icns
+	@echo "wrote packaging/AppIcon.icns"
 
 toolchain: ## Install the pinned Rust toolchain and both macOS targets (for dist)
 	rustup toolchain install $(RUST_TOOLCHAIN) --profile minimal \
@@ -184,6 +196,6 @@ require-docker:
 
 # Every target, no exceptions — a directory sharing a target name would make
 # make treat that target as already up to date.
-.PHONY: help build bundle toolchain dist test verify lint fmt fmt-check run install uninstall purge \
+.PHONY: help build bundle icon toolchain dist test verify lint fmt fmt-check run install uninstall purge \
 	version rust-version release-pr tag audit scan-fs scan-secrets sbom security security-full \
 	clean require-docker
