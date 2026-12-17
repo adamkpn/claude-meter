@@ -122,7 +122,28 @@ Trivy and Gitleaks run as pinned Docker containers, so you need Docker running.
 
 ### Releasing
 
-Versions come from `Cargo.toml`, and tags are `vX.Y.Z`. Nothing is committed straight to `main`:
+Versions come from `Cargo.toml`, and tags are `vX.Y.Z`. Nothing is committed straight to `main`.
+
+One command does the whole release and waits for each stage before starting the next:
+
+```sh
+make release BUMP=minor       # or patch / major / 1.2.3; YES=1 skips the confirmation
+```
+
+| Stage | What it does | Waits for |
+|---|---|---|
+| 1. Release PR | `release/vX.Y.Z` off `origin/main`, bumps `Cargo.toml`, `make verify`, pushes, opens the PR | `make verify` |
+| 2. PR checks | | every check on the PR to pass (stops on the first failure) |
+| 3. Merge | merges the PR into `main` (merge commit) and deletes the branch | GitHub to report it merged |
+| 4. Tag | `git pull` on `main`, then `make tag` | the tag push |
+| 5. Release workflow | | the `Release` run for the tag: build, security, publish, tap |
+| 6. Verify | release has its 4 files, the tap's formula and cask name the new version, the tarball downloads anonymously, `brew update` sees it | the tap commit (up to 2 min) |
+
+It stops with the next command to run if a stage fails. If the merge needs a review, merge by hand, then
+run `git switch main && git pull && make tag && make release-watch`. `make release-watch` re-runs stages 5-6
+for the version on `main`.
+
+The same steps by hand:
 
 ```sh
 make release-pr BUMP=patch    # or minor / major / 1.2.3: release/vX.Y.Z branch off origin/main, bump, verify, push, open PR
@@ -136,7 +157,7 @@ build with the Rust toolchain pinned in the Makefile) and `make security`, publi
 and copies the rendered `Formula/claude-meter.rb` and `Casks/claude-meter.rb` (templates in
 `packaging/homebrew/`) into [adamkpn/homebrew-tap](https://github.com/adamkpn/homebrew-tap). The tap step needs
 the repo secret `HOMEBREW_TAP_DEPLOY_KEY`: the private half of a deploy key with write access to the
-tap repo only. Without it, the step is skipped.
+tap repo only. Without it, the tap step fails after the release is published.
 
 The app icon is `packaging/AppIcon.icns`, drawn by `packaging/make-icon.swift`. After editing the script,
 run `make icon` (needs the Xcode command line tools) and commit the new `.icns`.
@@ -144,7 +165,7 @@ run `make icon` (needs the Xcode command line tools) and commit the new `.icns`.
 `make dist` builds the same release files locally in `target/dist/` (`make toolchain` installs the pinned
 toolchain first).
 
-`release-pr` uses `gh`. If your active `gh` account can't reach the repo, pass `GH="env GH_TOKEN=$(gh auth token --user <account>) gh"`.
+`release`, `release-watch` and `release-pr` use `gh`. If your active `gh` account can't reach the repo, pass `GH="env GH_TOKEN=$(gh auth token --user <account>) gh"`.
 
 ## Uninstall
 
