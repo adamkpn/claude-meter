@@ -1,0 +1,19 @@
+[package]
+name = "claude-meter"
+version = "0.1.0"
+edition = "2024"
+description = "macOS menu bar app showing Claude Code plan usage"
+license = "MIT"
+
+[dependencies]
+tray-icon = "0.28"
+tao = "0.38"
+ureq = { version = "3.6", features = ["json", "platform-verifier"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+dirs = "7"
+
+[profile.release]
+strip = true
+lto = "thin"
