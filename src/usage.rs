@@ -9,7 +9,7 @@ use std::fmt;
 use std::process::Command;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 
@@ -54,11 +54,8 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn resets_at(&self) -> Option<DateTime<Utc>> {
-        let raw = self.resets_at.as_deref()?;
-        DateTime::parse_from_rfc3339(raw)
-            .ok()
-            .map(|d| d.with_timezone(&Utc))
+    pub fn resets_at(&self) -> Option<Timestamp> {
+        self.resets_at.as_deref()?.parse().ok()
     }
 }
 
@@ -144,7 +141,7 @@ pub fn read_token() -> Result<String, FetchError> {
         },
         None => keychain_lookup(None),
     }?;
-    parse_token(&raw, Utc::now())
+    parse_token(&raw, Timestamp::now())
 }
 
 fn keychain_lookup(account: Option<&str>) -> Result<String, FetchError> {
@@ -173,13 +170,16 @@ fn keychain_lookup(account: Option<&str>) -> Result<String, FetchError> {
     }
 }
 
-fn parse_token(raw: &str, now: DateTime<Utc>) -> Result<String, FetchError> {
+fn parse_token(raw: &str, now: Timestamp) -> Result<String, FetchError> {
     let creds: Credentials = serde_json::from_str(raw.trim())
         .map_err(|e| FetchError::NotLoggedIn(format!("Unreadable Keychain entry: {e}")))?;
     let oauth = creds.oauth.ok_or_else(|| {
         FetchError::NotLoggedIn("Not signed in with a Claude subscription".into())
     })?;
-    if oauth.expires_at.is_some_and(|ms| ms <= now.timestamp_millis()) {
+    if oauth
+        .expires_at
+        .is_some_and(|ms| ms <= now.as_millisecond())
+    {
         return Err(FetchError::TokenExpired);
     }
     Ok(oauth.access_token)
@@ -203,7 +203,10 @@ pub fn fetch(agent: &ureq::Agent, token: &str) -> Result<Usage, FetchError> {
         .get(USAGE_URL)
         .header("Authorization", &format!("Bearer {token}"))
         .header("anthropic-beta", OAUTH_BETA)
-        .header("User-Agent", concat!("claude-meter/", env!("CARGO_PKG_VERSION")))
+        .header(
+            "User-Agent",
+            concat!("claude-meter/", env!("CARGO_PKG_VERSION")),
+        )
         .call()
         .map_err(|e| FetchError::Network(e.to_string()))?;
     match resp.status().as_u16() {
@@ -242,8 +245,8 @@ mod tests {
         let five = u.five_hour.unwrap();
         assert_eq!(five.utilization, Some(42.0));
         assert_eq!(
-            five.resets_at().unwrap().to_rfc3339(),
-            "2026-12-17T15:00:00.123456+00:00"
+            five.resets_at().unwrap().to_string(),
+            "2026-12-17T15:00:00.123456Z"
         );
         assert_eq!(u.seven_day.unwrap().utilization, Some(18.0));
         assert_eq!(u.seven_day_opus.unwrap().resets_at(), None);
@@ -283,7 +286,10 @@ mod tests {
         assert_eq!(u.seven_day, None);
         assert_eq!(u.seven_day_opus.unwrap().utilization, Some(7.0));
         let extra = u.extra_usage.unwrap();
-        assert_eq!((extra.is_enabled, extra.monthly_limit, extra.used_credits), (None, None, Some(5.0)));
+        assert_eq!(
+            (extra.is_enabled, extra.monthly_limit, extra.used_credits),
+            (None, None, Some(5.0))
+        );
     }
 
     #[test]
@@ -293,16 +299,20 @@ mod tests {
 
     #[test]
     fn token_parsing() {
-        let now = DateTime::parse_from_rfc3339("2026-12-17T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc);
-        let future = now.timestamp_millis() + 60_000;
-        let past = now.timestamp_millis() - 1;
+        let now: Timestamp = "2026-12-17T12:00:00Z".parse().unwrap();
+        let future = now.as_millisecond() + 60_000;
+        let past = now.as_millisecond() - 1;
         let ok = format!(r#"{{"claudeAiOauth":{{"accessToken":"tok","expiresAt":{future}}}}}"#);
         assert_eq!(parse_token(&ok, now).unwrap(), "tok");
         let expired = format!(r#"{{"claudeAiOauth":{{"accessToken":"tok","expiresAt":{past}}}}}"#);
         assert_eq!(parse_token(&expired, now), Err(FetchError::TokenExpired));
-        assert!(matches!(parse_token("{}", now), Err(FetchError::NotLoggedIn(_))));
-        assert!(matches!(parse_token("garbage", now), Err(FetchError::NotLoggedIn(_))));
+        assert!(matches!(
+            parse_token("{}", now),
+            Err(FetchError::NotLoggedIn(_))
+        ));
+        assert!(matches!(
+            parse_token("garbage", now),
+            Err(FetchError::NotLoggedIn(_))
+        ));
     }
 }

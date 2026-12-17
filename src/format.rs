@@ -1,6 +1,7 @@
 //! Pure text formatting for the menu bar title and dropdown rows.
 
-use chrono::{DateTime, Local, TimeZone, Utc};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 
 use crate::usage::{ExtraUsage, Usage, Window};
 
@@ -32,15 +33,12 @@ pub fn title(usage: Option<&Usage>, stale: bool) -> String {
     }
 }
 
-pub fn resets(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    resets_in_tz(at, now, &Local)
+pub fn resets(at: Timestamp, now: Timestamp) -> String {
+    resets_in_tz(at, now, &TimeZone::system())
 }
 
-fn resets_in_tz<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, tz: &Tz) -> String
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let secs = (at - now).num_seconds();
+fn resets_in_tz(at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
+    let secs = at.duration_since(now).as_secs();
     if secs <= 0 {
         return "resetting…".into();
     }
@@ -51,12 +49,15 @@ where
         format!("resets in {}h {}m", mins / 60, mins % 60)
     } else {
         // Include the date: a weekly reset 6–7 days out falls on today's weekday.
-        format!("resets {}", at.with_timezone(tz).format("%a %b %-d %H:%M"))
+        format!(
+            "resets {}",
+            at.to_zoned_datetime(tz.clone()).strftime("%a %b %-d %H:%M")
+        )
     }
 }
 
-pub fn ago(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
-    let s = (now - then).num_seconds().max(0);
+pub fn ago(then: Timestamp, now: Timestamp) -> String {
+    let s = now.duration_since(then).as_secs().max(0);
     match s {
         0..5 => "just now".into(),
         5..60 => format!("{s}s ago"),
@@ -66,7 +67,7 @@ pub fn ago(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
 }
 
 /// `Session (5h)  ▓▓▓▓░░░░░░  42%  ·  resets in 2h 13m`
-pub fn window_row(label: &str, w: Option<&Window>, now: DateTime<Utc>) -> String {
+pub fn window_row(label: &str, w: Option<&Window>, now: Timestamp) -> String {
     let Some(w) = w else {
         return format!("{label}  —");
     };
@@ -90,7 +91,9 @@ pub fn extra_row(e: &ExtraUsage) -> Option<String> {
         s += &format!("  {}  {}", bar(u), pct(Some(u)));
     }
     match (e.used_credits, e.monthly_limit) {
-        (Some(used), Some(limit)) => s += &format!("  ·  ${:.2} / ${:.2}", used / 100.0, limit / 100.0),
+        (Some(used), Some(limit)) => {
+            s += &format!("  ·  ${:.2} / ${:.2}", used / 100.0, limit / 100.0)
+        }
         (Some(used), None) => s += &format!("  ·  ${:.2} spent", used / 100.0),
         _ => {}
     }
@@ -118,10 +121,10 @@ pub fn truncate(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
     use crate::usage::parse_usage;
-    use chrono::FixedOffset;
+    use jiff::tz::Offset;
 
-    fn t(s: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    fn t(s: &str) -> Timestamp {
+        s.parse().unwrap()
     }
 
     #[test]
@@ -135,7 +138,9 @@ mod tests {
 
     #[test]
     fn titles() {
-        let u = parse_usage(r#"{"five_hour":{"utilization":42.4},"seven_day":{"utilization":17.6}}"#).unwrap();
+        let u =
+            parse_usage(r#"{"five_hour":{"utilization":42.4},"seven_day":{"utilization":17.6}}"#)
+                .unwrap();
         assert_eq!(title(Some(&u), false), "✳ 42% · 18%");
         assert_eq!(title(Some(&u), true), "✳ 42% · 18% ⚠");
         assert_eq!(title(Some(&Usage::default()), false), "✳ — · —");
@@ -146,17 +151,44 @@ mod tests {
     #[test]
     fn reset_times() {
         let now = t("2026-12-17T12:00:00Z");
-        let utc = FixedOffset::east_opt(0).unwrap();
-        assert_eq!(resets_in_tz(t("2026-12-17T12:13:00Z"), now, &utc), "resets in 13m");
-        assert_eq!(resets_in_tz(t("2026-12-17T12:00:01Z"), now, &utc), "resets in 1m");
-        assert_eq!(resets_in_tz(t("2026-12-17T14:13:00Z"), now, &utc), "resets in 2h 13m");
-        assert_eq!(resets_in_tz(t("2026-12-21T09:00:00Z"), now, &utc), "resets Mon Dec 21 09:00");
-        assert_eq!(resets_in_tz(t("2026-12-24T09:00:00Z"), now, &utc), "resets Thu Dec 24 09:00");
-        assert_eq!(resets_in_tz(t("2026-12-18T12:00:00Z"), now, &utc), "resets Fri Dec 18 12:00");
-        assert_eq!(resets_in_tz(t("2026-12-18T11:59:30Z"), now, &utc), "resets in 24h 0m");
-        assert_eq!(resets_in_tz(t("2026-12-17T11:00:00Z"), now, &utc), "resetting…");
-        let plus2 = FixedOffset::east_opt(2 * 3600).unwrap();
-        assert_eq!(resets_in_tz(t("2026-12-21T09:00:00Z"), now, &plus2), "resets Mon Dec 21 11:00");
+        let utc = TimeZone::UTC;
+        assert_eq!(
+            resets_in_tz(t("2026-12-17T12:13:00Z"), now, &utc),
+            "resets in 13m"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-17T12:00:01Z"), now, &utc),
+            "resets in 1m"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-17T14:13:00Z"), now, &utc),
+            "resets in 2h 13m"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-21T09:00:00Z"), now, &utc),
+            "resets Mon Dec 21 09:00"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-24T09:00:00Z"), now, &utc),
+            "resets Thu Dec 24 09:00"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-18T12:00:00Z"), now, &utc),
+            "resets Fri Dec 18 12:00"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-18T11:59:30Z"), now, &utc),
+            "resets in 24h 0m"
+        );
+        assert_eq!(
+            resets_in_tz(t("2026-12-17T11:00:00Z"), now, &utc),
+            "resetting…"
+        );
+        let plus2 = TimeZone::fixed(Offset::constant(2));
+        assert_eq!(
+            resets_in_tz(t("2026-12-21T09:00:00Z"), now, &plus2),
+            "resets Mon Dec 21 11:00"
+        );
     }
 
     #[test]
@@ -182,7 +214,10 @@ mod tests {
             window_row("Session (5h)", u.five_hour.as_ref(), now),
             "Session (5h)  ▓▓▓▓░░░░░░  42%  ·  resets in 2h 13m"
         );
-        assert_eq!(window_row("Weekly (all)", u.seven_day.as_ref(), now), "Weekly (all)  —");
+        assert_eq!(
+            window_row("Weekly (all)", u.seven_day.as_ref(), now),
+            "Weekly (all)  —"
+        );
         assert_eq!(window_row("Weekly (all)", None, now), "Weekly (all)  —");
         assert_eq!(
             extra_row(u.extra_usage.as_ref().unwrap()).unwrap(),

@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local, Utc};
+use jiff::{Timestamp, ZonedDateTime};
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
@@ -114,7 +114,7 @@ fn worker(rx: Receiver<Cmd>, proxy: EventLoopProxy<UserEvent>, mut interval: u64
         let result = usage::read_token().and_then(|t| usage::fetch(&agent, &t));
         eprintln!(
             "[{}] fetch: {}",
-            Local::now().format("%H:%M:%S"),
+            ZonedDateTime::now().strftime("%H:%M:%S"),
             match &result {
                 Ok(_) => "ok".to_string(),
                 Err(e) => e.to_string(),
@@ -186,7 +186,7 @@ struct App {
     refresh: MenuItem,
     quit: MenuItem,
     intervals: Vec<(u64, CheckMenuItem)>,
-    last_ok: Option<(Usage, DateTime<Utc>)>,
+    last_ok: Option<(Usage, Timestamp)>,
     last_err: Option<String>,
 }
 
@@ -201,7 +201,12 @@ impl App {
         let interval_menu = Submenu::new("Refresh interval", true);
         let mut intervals: Vec<(u64, CheckMenuItem)> = PRESETS
             .iter()
-            .map(|&s| (s, CheckMenuItem::new(format::interval_label(s), true, s == refresh_secs, None)))
+            .map(|&s| {
+                (
+                    s,
+                    CheckMenuItem::new(format::interval_label(s), true, s == refresh_secs, None),
+                )
+            })
             .collect();
         if !PRESETS.contains(&refresh_secs) {
             let label = format!("Custom ({})", format::interval_label(refresh_secs));
@@ -250,7 +255,7 @@ impl App {
     fn on_fetch(&mut self, result: Result<Usage, FetchError>) {
         match result {
             Ok(u) => {
-                self.last_ok = Some((u, Utc::now()));
+                self.last_ok = Some((u, Timestamp::now()));
                 self.last_err = None;
             }
             Err(e) => self.last_err = Some(e.to_string()),
@@ -269,7 +274,7 @@ impl App {
     }
 
     fn render(&mut self) {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let usage = self.last_ok.as_ref().map(|(u, _)| u);
         self.tray
             .set_title(Some(format::title(usage, self.last_err.is_some())));
@@ -284,17 +289,37 @@ impl App {
             ),
             None => (None, None, None, None, None),
         };
-        self.set_row(SESSION, Some(format::window_row("Session (5h)", five.as_ref(), now)));
-        self.set_row(WEEKLY, Some(format::window_row("Weekly (all models)", week.as_ref(), now)));
-        self.set_row(OPUS, opus.map(|w| format::window_row("Weekly (Opus)", Some(&w), now)));
-        self.set_row(SONNET, sonnet.map(|w| format::window_row("Weekly (Sonnet)", Some(&w), now)));
+        self.set_row(
+            SESSION,
+            Some(format::window_row("Session (5h)", five.as_ref(), now)),
+        );
+        self.set_row(
+            WEEKLY,
+            Some(format::window_row(
+                "Weekly (all models)",
+                week.as_ref(),
+                now,
+            )),
+        );
+        self.set_row(
+            OPUS,
+            opus.map(|w| format::window_row("Weekly (Opus)", Some(&w), now)),
+        );
+        self.set_row(
+            SONNET,
+            sonnet.map(|w| format::window_row("Weekly (Sonnet)", Some(&w), now)),
+        );
         self.set_row(EXTRA, extra);
 
         let status = match (&self.last_err, &self.last_ok) {
             (None, Some((_, at))) => format!("Updated {}", format::ago(*at, now)),
             (None, None) => "Loading…".into(),
             (Some(err), Some((_, at))) => {
-                format!("⚠ {} · data from {}", format::truncate(err, 70), format::ago(*at, now))
+                format!(
+                    "⚠ {} · data from {}",
+                    format::truncate(err, 70),
+                    format::ago(*at, now)
+                )
             }
             (Some(err), None) => format!("⚠ {}", format::truncate(err, 90)),
         };

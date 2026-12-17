@@ -73,11 +73,24 @@ mod tests {
 
     #[test]
     fn parses_and_clamps() {
-        assert_eq!(Config::from_json(r#"{"refresh_secs": 45}"#).unwrap().refresh_secs, 45);
-        assert_eq!(Config::from_json(r#"{"refresh_secs": 3}"#).unwrap().refresh_secs, 10);
+        assert_eq!(
+            Config::from_json(r#"{"refresh_secs": 45}"#)
+                .unwrap()
+                .refresh_secs,
+            45
+        );
+        assert_eq!(
+            Config::from_json(r#"{"refresh_secs": 3}"#)
+                .unwrap()
+                .refresh_secs,
+            10
+        );
         assert_eq!(Config::from_json("{}").unwrap().refresh_secs, 30);
         let huge = r#"{"refresh_secs": 18000000000000000000}"#;
-        assert_eq!(Config::from_json(huge).unwrap().refresh_secs, MAX_REFRESH_SECS);
+        assert_eq!(
+            Config::from_json(huge).unwrap().refresh_secs,
+            MAX_REFRESH_SECS
+        );
         assert!(Config::from_json("garbage").is_err());
         assert!(Config::from_json(r#"{"refresh_secs": -5}"#).is_err());
     }
