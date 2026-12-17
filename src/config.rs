@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub const DEFAULT_REFRESH_SECS: u64 = 60;
+pub const DEFAULT_REFRESH_SECS: u64 = 120;
 pub const MIN_REFRESH_SECS: u64 = 10;
 pub const MAX_REFRESH_SECS: u64 = 24 * 3600;
 
@@ -105,7 +105,7 @@ mod tests {
                 .refresh_secs,
             10
         );
-        assert_eq!(Config::from_json("{}").unwrap().refresh_secs, 60);
+        assert_eq!(Config::from_json("{}").unwrap().refresh_secs, 120);
         let huge = r#"{"refresh_secs": 18000000000000000000}"#;
         assert_eq!(
             Config::from_json(huge).unwrap().refresh_secs,

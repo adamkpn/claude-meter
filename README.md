@@ -90,7 +90,7 @@ To start it at login, tick **Settings → Start at Login** in its menu.
 
 ## Refresh interval
 
-The default is **60 s**. Change it from the menu (**Settings → Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
+The default is **2 minutes**. Change it from the menu (**Settings → Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
 `~/Library/Application Support/claude-meter/config.json`:
 
 ```json
