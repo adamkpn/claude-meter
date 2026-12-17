@@ -48,7 +48,7 @@ help: ## Show this help
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5); next } \
 		/^[a-zA-Z_0-9-]+:.*?##/ { printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2 }' \
 		$(MAKEFILE_LIST)
-	@printf "\n\033[2mVars: BUMP INSTALL_DIR RUST_TOOLCHAIN SEVERITY TRIVY_IMAGE GITLEAKS_IMAGE   (version $(VERSION))\033[0m\n\n"
+	@printf "\n\033[2mVars: BUMP YES GH INSTALL_DIR RUST_TOOLCHAIN SEVERITY TRIVY_IMAGE GITLEAKS_IMAGE   (version $(VERSION))\033[0m\n\n"
 
 ##@ 🏗️ Build
 
@@ -152,6 +152,12 @@ rust-version: ## Print the pinned Rust toolchain used by dist and CI
 release-pr: ## Bump the version on release/vX.Y.Z off origin/main, verify, push and open a PR (BUMP=patch|minor|major|X.Y.Z)
 	./scripts/release.sh pr $(BUMP)
 
+release: ## End to end, waiting at each stage: bump PR → checks → merge → tag → Release workflow → GitHub release + Homebrew tap verified (BUMP=..., YES=1)
+	./scripts/release.sh release $(BUMP)
+
+release-watch: ## Stages 5-6 of release for the version on main: wait for its Release workflow, verify release + tap
+	./scripts/release.sh watch
+
 tag: ## After the release PR merges: tag main as vX.Y.Z and push it (CI publishes the release + tap)
 	./scripts/release.sh tag
 	@echo "release workflow: $(REPO_URL)/actions/workflows/release.yml"
@@ -199,5 +205,5 @@ require-docker:
 # Every target, no exceptions — a directory sharing a target name would make
 # make treat that target as already up to date.
 .PHONY: help build bundle icon toolchain dist test verify lint fmt fmt-check run install uninstall purge \
-	version rust-version release-pr tag audit scan-fs scan-secrets sbom security security-full \
+	version rust-version release release-watch release-pr tag audit scan-fs scan-secrets sbom security security-full \
 	clean require-docker
