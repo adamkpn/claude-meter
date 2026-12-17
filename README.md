@@ -21,22 +21,20 @@ The dropdown shows:
 ## Run
 
 ```sh
-cargo run --release
+make run        # = cargo run --release
 ```
 
-Every fetch is logged to stderr (`[13:05:47] fetch: ok`).
+Every fetch is logged to stderr (`[13:05:47] fetch: ok`). Run `make` to list all targets.
 
 ## Install as an app (no Dock icon, survives reboots)
 
 ```sh
-./scripts/bundle.sh
-rm -rf /Applications/claude-meter.app      # when updating: quit claude-meter first
-ditto target/claude-meter.app /Applications/claude-meter.app
-open /Applications/claude-meter.app
+make install    # builds the .app, quits a running copy, replaces /Applications/claude-meter.app, launches it
 ```
 
-Remove the old bundle before copying. Writing a rebuilt binary over the old one in place
-can make macOS reject it, because it caches code signatures.
+`make install` deletes the old bundle before copying the new one. Writing a rebuilt binary over the
+old one in place can make macOS reject it, because it caches code signatures. `INSTALL_DIR=...`
+installs somewhere else.
 
 To start it at login: System Settings → General → Login Items → **+** → `claude-meter.app`.
 
@@ -61,6 +59,33 @@ After a 429, a 5xx, or a locked Keychain, the app backs off: it doubles the dela
 
 The usage endpoint is undocumented and may change. Every field is optional, and a field that is missing, `null` or of an unexpected type is treated as absent, so a change hides a row instead of crashing the app. Errors show in the dropdown, and ⚠ appears in the title while the data is stale.
 
+## Development
+
+| Command | What it does |
+|---|---|
+| `make verify` | `cargo fmt --check`, clippy (`-D warnings`), tests, release build: the pre-merge gate |
+| `make security` | `cargo audit` (RustSec), Trivy (dependency CVEs, secrets, misconfig), Gitleaks (full git history) |
+| `make security-full` | `security` plus a CycloneDX SBOM in `target/security/sbom.cdx.json` |
+
+Trivy and Gitleaks run as pinned Docker containers, so you need Docker running.
+`cargo audit` runs natively: `cargo install cargo-audit --locked`.
+
+### Releasing
+
+Versions come from `Cargo.toml`, and tags are `vX.Y.Z`. Nothing is committed straight to `main`:
+
+```sh
+make release-pr BUMP=patch    # or minor / major / 1.2.3: release/vX.Y.Z branch off origin/main, bump, verify, push, open PR
+# merge the PR, then:
+git switch main && git pull
+make tag                      # tags main as vX.Y.Z and pushes the tag
+```
+
+`release-pr` uses `gh`. If your active `gh` account can't reach the repo, pass `GH="env GH_TOKEN=$(gh auth token --user <account>) gh"`.
+
 ## Uninstall
 
-Quit from the menu, then delete `claude-meter.app` and `~/Library/Application Support/claude-meter/`.
+```sh
+make uninstall   # quit and remove the .app, keep the config
+make purge       # also delete ~/Library/Application Support/claude-meter/ (asks first)
+```
