@@ -3,8 +3,8 @@
 Claude Code plan usage in the macOS menu bar: the same numbers as `/usage` in Claude Code.
 
 ```
-✳ 35% (2h13m)  72% (week · Sun 09:00)
-  │    │        │         └ when the weekly limit resets (weekday and time)
+✳ 35% (2h13m)  72% (week · 20 Dec 09:00)
+  │    │        │         └ when the weekly limit resets (day, month and time)
   │    │        └ weekly usage, all models
   │    └ time left until the 5-hour session resets
   └ session usage

@@ -94,17 +94,17 @@ pub fn short_left(at: Timestamp, now: Timestamp) -> String {
     }
 }
 
-/// Weekly reset as weekday and time only (`Sun 09:00`), never the date.
+/// Weekly reset as day, month and time (`20 Dec 09:00`).
 fn weekly_when(at: Timestamp, now: Timestamp, tz: &TimeZone) -> String {
     if at.duration_since(now).as_secs() <= 0 {
         return "now".into();
     }
     at.to_zoned_datetime(tz.clone())
-        .strftime("%a %H:%M")
+        .strftime("%-d %b %H:%M")
         .to_string()
 }
 
-/// Menu bar: `✳ 35% (2h13m)  72% (week · Sun 09:00)`, plus ` ⚠` when stale.
+/// Menu bar: `✳ 35% (2h13m)  72% (week · 20 Dec 09:00)`, plus ` ⚠` when stale.
 pub fn title_spans(usage: Option<&Usage>, stale: bool, now: Timestamp) -> Vec<Span> {
     title_spans_in_tz(usage, stale, now, &TimeZone::system())
 }
@@ -326,7 +326,7 @@ mod tests {
         )
         .unwrap();
         let s = title(Some(&u), false);
-        assert_eq!(plain(&s), "✳ 81% (2h13m)  62% (week · Sun 09:00)");
+        assert_eq!(plain(&s), "✳ 81% (2h13m)  62% (week · 20 Dec 09:00)");
         assert_eq!(
             roles(&s),
             vec![
@@ -337,7 +337,7 @@ mod tests {
         );
         assert_eq!(
             plain(&title(Some(&u), true)),
-            "✳ 81% (2h13m)  62% (week · Sun 09:00) ⚠"
+            "✳ 81% (2h13m)  62% (week · 20 Dec 09:00) ⚠"
         );
         // No reset times known: fall back to naming the windows.
         assert_eq!(
@@ -354,22 +354,22 @@ mod tests {
         let utc = TimeZone::UTC;
         assert_eq!(
             weekly_when(t("2026-12-20T09:00:00Z"), now, &utc),
-            "Sun 09:00"
+            "20 Dec 09:00"
         );
         assert_eq!(
             weekly_when(t("2026-12-17T18:00:00Z"), now, &utc),
-            "Thu 18:00"
+            "17 Dec 18:00"
         );
-        // A week out: still the weekday only, no date.
+        // A week out lands on today's weekday; the date tells them apart.
         assert_eq!(
             weekly_when(t("2026-12-24T09:00:00Z"), now, &utc),
-            "Thu 09:00"
+            "24 Dec 09:00"
         );
         assert_eq!(weekly_when(t("2026-12-17T11:00:00Z"), now, &utc), "now");
         let plus2 = TimeZone::fixed(Offset::constant(2));
         assert_eq!(
             weekly_when(t("2026-12-20T09:00:00Z"), now, &plus2),
-            "Sun 11:00"
+            "20 Dec 11:00"
         );
     }
 
