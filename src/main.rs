@@ -2,6 +2,7 @@
 
 mod config;
 mod format;
+mod login;
 mod style;
 mod usage;
 
@@ -31,6 +32,17 @@ const APPEARANCES: [(Appearance, &str); 3] = [
     (Appearance::Dark, "Dark"),
 ];
 const MAX_BACKOFF_SECS: u64 = 300;
+/// `0.1.0 (abc1234)`, or just the version when built outside a git checkout.
+fn build_version() -> String {
+    let commit = env!("CLAUDE_METER_COMMIT");
+    let version = env!("CARGO_PKG_VERSION");
+    if commit.is_empty() {
+        version.to_string()
+    } else {
+        format!("{version} ({commit})")
+    }
+}
+
 /// How often the dropdown text is re-rendered so "resets in" / "ago" stay current.
 const TICK: Duration = Duration::from_secs(5);
 
@@ -47,7 +59,7 @@ enum Cmd {
 fn main() {
     // For `brew test` and bug reports; any other argument is ignored.
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("claude-meter {}", env!("CARGO_PKG_VERSION"));
+        println!("claude-meter {}", build_version());
         return;
     }
 
@@ -122,6 +134,8 @@ fn main() {
                     }
                     style::apply_appearance(appearance, &a.menu);
                     a.render();
+                } else if e.id == *a.login.id() {
+                    a.toggle_login();
                 }
             }
             _ => {}
@@ -205,6 +219,7 @@ struct App {
     row_visible: [bool; 5],
     status: MenuItem,
     refresh: MenuItem,
+    login: CheckMenuItem,
     quit: MenuItem,
     intervals: Vec<(u64, CheckMenuItem)>,
     appearance: Appearance,
@@ -223,6 +238,8 @@ impl App {
         let status = MenuItem::new("Loading…", false, None);
         let refresh = MenuItem::new("Refresh now", true, None);
         let quit = MenuItem::new("Quit claude-meter", true, None);
+        let version = MenuItem::new(format!("Version {}", build_version()), false, None);
+        let login = CheckMenuItem::new("Start at Login", true, false, None);
 
         let interval_menu = Submenu::new("Refresh interval", true);
         let mut intervals: Vec<(u64, CheckMenuItem)> = PRESETS
@@ -256,6 +273,16 @@ impl App {
             appearance_menu.append(item).map_err(|e| e.to_string())?;
         }
 
+        let settings = Submenu::new("Settings", true);
+        settings
+            .append_items(&[
+                &interval_menu,
+                &appearance_menu,
+                &PredefinedMenuItem::separator(),
+                &login,
+            ])
+            .map_err(|e| e.to_string())?;
+
         // Session and weekly rows are always shown; the rest only when the API returns them.
         let items: [&dyn IsMenuItem; 9] = [
             &rows[SESSION],
@@ -263,9 +290,9 @@ impl App {
             &status,
             &PredefinedMenuItem::separator(),
             &refresh,
-            &interval_menu,
-            &appearance_menu,
+            &settings,
             &PredefinedMenuItem::separator(),
+            &version,
             &quit,
         ];
         menu.append_items(&items).map_err(|e| e.to_string())?;
@@ -284,6 +311,7 @@ impl App {
             row_visible: [true, true, false, false, false],
             status,
             refresh,
+            login,
             quit,
             intervals,
             appearance: cfg.appearance,
@@ -291,8 +319,33 @@ impl App {
             last_ok: None,
             last_err: None,
         };
+        app.sync_login();
         app.render();
         Ok(app)
+    }
+
+    /// Shows the LaunchAgent's real state; a `brew services` agent wins and disables the item.
+    fn sync_login(&self) {
+        let state = login::state();
+        self.login.set_checked(state != login::State::Off);
+        self.login.set_enabled(state != login::State::BrewService);
+        self.login.set_text(match state {
+            login::State::BrewService => "Start at Login (via brew services)",
+            _ => "Start at Login",
+        });
+    }
+
+    fn toggle_login(&self) {
+        // muda has already flipped the check mark; act on the state on disk instead.
+        let result = match login::state() {
+            login::State::Off => login::enable(),
+            login::State::On => login::disable(),
+            login::State::BrewService => Ok(()),
+        };
+        if let Err(err) = result {
+            eprintln!("claude-meter: cannot change Start at Login: {err}");
+        }
+        self.sync_login();
     }
 
     fn on_fetch(&mut self, result: Result<Usage, FetchError>) {

@@ -9,6 +9,7 @@ VERSION     := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 BUNDLE      := target/$(APP).app
 INSTALL_DIR ?= /Applications
 CONFIG_DIR  := $(HOME)/Library/Application Support/$(APP)
+LOGIN_AGENT := $(HOME)/Library/LaunchAgents/io.github.adamkpn.$(APP).plist
 BUMP        ?= patch
 SEVERITY    ?= HIGH,CRITICAL
 SEC_OUT     := target/security
@@ -114,11 +115,12 @@ install: bundle ## Install the .app to /Applications and launch it (quits a runn
 	rm -rf "$(INSTALL_DIR)/$(APP).app"
 	ditto $(BUNDLE) "$(INSTALL_DIR)/$(APP).app"
 	open "$(INSTALL_DIR)/$(APP).app"
-	@echo "✅ installed $(INSTALL_DIR)/$(APP).app — add it in System Settings → Login Items to start at login"
+	@echo "✅ installed $(INSTALL_DIR)/$(APP).app — tick Settings → Start at Login in its menu to start at login"
 
-uninstall: ## Quit and remove the .app from /Applications (keeps your config)
+uninstall: ## Quit and remove the .app from /Applications and its Start at Login agent (keeps your config)
 	@pkill -x $(APP) 2>/dev/null || true
 	rm -rf "$(INSTALL_DIR)/$(APP).app"
+	rm -f "$(LOGIN_AGENT)"
 
 purge: uninstall ## Uninstall and delete the config too (asks for confirmation first)
 	@echo "About to delete: $(CONFIG_DIR)/"

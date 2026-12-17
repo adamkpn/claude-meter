@@ -20,17 +20,21 @@ cask "claude-meter" do
 
   uninstall quit: "io.github.adamkpn.claude-meter"
 
-  zap trash: "~/Library/Application Support/claude-meter"
+  # The Start at Login agent survives upgrades; zap removes it.
+  zap trash: [
+    "~/Library/Application Support/claude-meter",
+    "~/Library/LaunchAgents/io.github.adamkpn.claude-meter.plist",
+  ]
 
   caveats <<~EOS
     claude-meter is not notarized. If macOS says it cannot be opened or that
     Apple could not verify it, click "Open Anyway" in
     System Settings > Privacy & Security (again after each upgrade).
 
-    To start it at login: System Settings > General > Login Items > +.
+    To start it at login, tick Settings > Start at Login in its menu.
 
     The claude-meter formula (`brew install adamkpn/tap/claude-meter`) installs
-    the same app into Homebrew's prefix with no Gatekeeper prompt, and can start
-    it at login with `brew services start claude-meter`. Install one or the other.
+    the same app into Homebrew's prefix with no Gatekeeper prompt.
+    Install one or the other.
   EOS
 end

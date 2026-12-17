@@ -27,11 +27,14 @@ class ClaudeMeter < Formula
 
   def caveats
     <<~EOS
-      Start claude-meter now and at every login:
-        brew services start claude-meter
-      or open it once:
+      Open it:
         open #{opt_prefix}/claude-meter.app
-      Before `brew uninstall claude-meter`, run `brew services stop claude-meter`.
+      then tick Settings > Start at Login in its menu, or instead start it now
+      and at every login with:
+        brew services start claude-meter
+
+      Before `brew uninstall claude-meter`, untick Start at Login, or run
+      `brew services stop claude-meter`.
 
       It shows the plan usage of your Claude Code login, so sign in to
       Claude Code (`claude`, then /login) with a Claude subscription first.

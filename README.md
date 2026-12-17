@@ -23,14 +23,22 @@ The dropdown shows:
 - each limit with a coloured bar, its percentage and its reset time: session (5h), weekly all models, weekly Opus and weekly Sonnet (the last two only when your plan reports them)
 - extra usage spend, when enabled and non-zero
 - when it last updated, or the current error
-- Refresh now, Refresh interval, Appearance, and Quit
+- Refresh now
+- **Settings**: Refresh interval, Appearance, Start at Login
+- the running version and git commit (`Version 0.1.0 (abc1234)`, also printed by `claude-meter --version`), and Quit
 
 Hovering the menu bar item shows the same numbers as plain text.
 
-**Appearance** picks the colour palette: Automatic (follows the menu bar, the default), Light or Dark.
+**Settings → Appearance** picks the colour palette: Automatic (follows the menu bar, the default), Light or Dark.
 macOS draws the menu bar background itself, so forcing Light on a dark menu bar (or Dark on a light one)
 also changes the text colour against it. The choice is saved as `"appearance": "auto" | "light" | "dark"`
 in the config file below.
+
+**Settings → Start at Login** writes a LaunchAgent, `~/Library/LaunchAgents/io.github.adamkpn.claude-meter.plist`,
+that opens claude-meter when you log in. Unticking it deletes the file. Neither starts nor quits the copy
+that's running now. macOS lists it under *System Settings → General → Login Items → Allow in the Background*.
+If `brew services start claude-meter` already starts it at login, the item shows
+"Start at Login (via brew services)" and is greyed out, so you don't get two copies.
 
 ## Requirements
 
@@ -50,8 +58,9 @@ brew services start claude-meter               # start it now and at every login
 brew install --cask adamkpn/tap/claude-meter   # cask: app in /Applications
 ```
 
-- **Formula:** no Gatekeeper prompt. `brew services start claude-meter` starts it at login and restarts it
-  if it crashes (Quit from its menu keeps it quit until the next login). `brew upgrade` then
+- **Formula:** no Gatekeeper prompt. Start it at login from **Settings → Start at Login**, or with
+  `brew services start claude-meter`, which also restarts it if it crashes (Quit from its menu keeps it
+  quit until the next login). Use one or the other. `brew upgrade` then
   `brew services restart claude-meter` runs the new version.
 - **Cask:** the app is in `/Applications` and Spotlight. It is not notarized, so the first time
   you open it after an install or upgrade, macOS may block it: click **Open Anyway** in
@@ -77,11 +86,11 @@ make install    # builds the .app, quits a running copy, replaces /Applications/
 old one in place can make macOS reject it, because it caches code signatures. `INSTALL_DIR=...`
 installs somewhere else.
 
-To start it at login: System Settings → General → Login Items → **+** → `claude-meter.app`.
+To start it at login, tick **Settings → Start at Login** in its menu.
 
 ## Refresh interval
 
-The default is **30 s**. Change it from the menu (**Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
+The default is **60 s**. Change it from the menu (**Settings → Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
 `~/Library/Application Support/claude-meter/config.json`:
 
 ```json
@@ -138,7 +147,10 @@ toolchain first).
 
 ```sh
 brew services stop claude-meter && brew uninstall claude-meter   # formula: stop the login service first
-brew uninstall --cask --zap claude-meter                         # cask, and its config
-make uninstall   # from source: quit and remove the .app, keep the config
+brew uninstall --cask --zap claude-meter                         # cask, its config and login item
+make uninstall   # from source: quit and remove the .app and its login item, keep the config
 make purge       # also delete ~/Library/Application Support/claude-meter/ (asks first)
 ```
+
+With the formula, untick **Settings → Start at Login** before uninstalling; otherwise delete
+`~/Library/LaunchAgents/io.github.adamkpn.claude-meter.plist` yourself.
