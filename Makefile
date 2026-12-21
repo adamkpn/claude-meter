@@ -22,6 +22,16 @@ TARGETS     := aarch64-apple-darwin x86_64-apple-darwin
 TARGET_LIST := aarch64-apple-darwin,x86_64-apple-darwin
 REPO_URL    := https://github.com/adamkpn/$(APP)
 
+# Desktop widget (widget/): a local-only Xcode build, signed with your own Apple
+# Development certificate. Needs full Xcode (not just the Command Line Tools) and xcodegen.
+WIDGET_DIR   := widget
+WIDGET_BUILD := target/widget
+WIDGET_APP   := $(WIDGET_BUILD)/Build/Products/Release/Claude Meter Widget.app
+WIDGET_DEST  ?= $(HOME)/Applications
+XCODE_DEV    ?= $(firstword $(wildcard /Applications/Xcode*.app/Contents/Developer))
+# The team ID is read from the certificate in your keychain, so it isn't committed.
+WIDGET_TEAM  ?= $(shell security find-certificate -c "Apple Development" -p 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed -n 's/.*OU=\([A-Z0-9]*\).*/\1/p' | head -1)
+
 # dist builds with this pinned rustup toolchain (CI uses the same), so a release
 # doesn't depend on whichever rustc is first in PATH. A Homebrew cargo ignores
 # rustup targets, so dist puts the toolchain's own bin directory first.
@@ -68,6 +78,22 @@ icon: ## Redraw packaging/AppIcon.icns from packaging/make-icon.swift (needs Xco
 	done
 	iconutil -c icns $(ICONSET) -o packaging/AppIcon.icns
 	@echo "wrote packaging/AppIcon.icns"
+
+widget: ## Build the desktop widget "Claude Meter Widget.app" into target/widget (needs Xcode + xcodegen)
+	@[ -n "$(XCODE_DEV)" ] || { echo "❌ Xcode not found in /Applications (the Command Line Tools can't build widgets)"; exit 1; }
+	@command -v xcodegen >/dev/null || { echo "❌ xcodegen missing: brew install xcodegen"; exit 1; }
+	@[ -n "$(WIDGET_TEAM)" ] || { echo "❌ no Apple Development certificate in your keychain: sign in under Xcode → Settings → Accounts"; exit 1; }
+	cd $(WIDGET_DIR) && xcodegen generate --quiet
+	DEVELOPER_DIR="$(XCODE_DEV)" xcodebuild -project $(WIDGET_DIR)/ClaudeMeterWidget.xcodeproj \
+		-scheme ClaudeMeterWidgetHost -configuration Release -derivedDataPath $(WIDGET_BUILD) \
+		DEVELOPMENT_TEAM=$(WIDGET_TEAM) -allowProvisioningUpdates -quiet build
+
+widget-install: widget ## Install the widget app into ~/Applications and open it once so macOS registers the widget
+	mkdir -p "$(WIDGET_DEST)"
+	rm -rf "$(WIDGET_DEST)/Claude Meter Widget.app"
+	ditto "$(WIDGET_APP)" "$(WIDGET_DEST)/Claude Meter Widget.app"
+	open "$(WIDGET_DEST)/Claude Meter Widget.app"
+	@echo "✅ installed. Right-click the desktop → Edit Widgets → search \"Claude\". The menu bar app must be running (it writes the data)."
 
 toolchain: ## Install the pinned Rust toolchain and both macOS targets (for dist)
 	rustup toolchain install $(RUST_TOOLCHAIN) --profile minimal \
@@ -204,6 +230,6 @@ require-docker:
 
 # Every target, no exceptions — a directory sharing a target name would make
 # make treat that target as already up to date.
-.PHONY: help build bundle icon toolchain dist test verify lint fmt fmt-check run install uninstall purge \
+.PHONY: help build bundle icon widget widget-install toolchain dist test verify lint fmt fmt-check run install uninstall purge \
 	version rust-version release release-watch release-pr tag audit scan-fs scan-secrets sbom security security-full \
 	clean require-docker

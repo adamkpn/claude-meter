@@ -88,6 +88,27 @@ installs somewhere else.
 
 To start it at login, tick **Settings → Start at Login** in its menu.
 
+## Desktop widget (local only)
+
+An optional macOS widget (small and medium) shows the session and weekly numbers on the desktop or in
+Notification Center. It is **not** part of the Homebrew release: you build it yourself, signed with your own
+Apple Development certificate, and it runs on that Mac only.
+
+```sh
+make widget-install    # builds widget/ with Xcode, installs ~/Applications/Claude Meter Widget.app, opens it once
+```
+
+Then right-click the desktop → **Edit Widgets** → search "Claude" → add **Claude usage**.
+
+- **Needs:** full Xcode (not only the Command Line Tools), `brew install xcodegen`, and an Apple Development
+  certificate (sign in under Xcode → Settings → Accounts). The team ID is read from the certificate.
+- **How it gets data:** widgets are sandboxed and can't read the Keychain, so the menu bar app writes
+  `~/Library/Application Support/claude-meter/usage.json` (percentages and reset times only) after every
+  fetch, and the widget reads that one folder. **Claude Meter must be running** and updated to a version that writes it.
+- **Freshness:** macOS decides when a widget reloads (the widget asks for every 5 minutes), so it can trail the menu bar
+  by a few minutes. It shows "⚠ not updating" when the data is over 15 minutes old.
+- **Remove:** delete `~/Applications/Claude Meter Widget.app`.
+
 ## Refresh interval
 
 The default is **2 minutes**. Change it from the menu (**Settings → Refresh interval** → 15s / 30s / 1m / 2m / 5m), or edit
