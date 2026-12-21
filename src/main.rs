@@ -3,6 +3,7 @@
 mod config;
 mod format;
 mod login;
+mod snapshot;
 mod style;
 mod usage;
 
@@ -354,6 +355,9 @@ impl App {
     fn on_fetch(&mut self, result: Result<Usage, FetchError>) {
         match result {
             Ok(u) => {
+                if let Err(err) = snapshot::write(&u) {
+                    eprintln!("claude-meter: cannot write the widget data: {err}");
+                }
                 self.last_ok = Some((u, Timestamp::now()));
                 self.last_err = None;
             }

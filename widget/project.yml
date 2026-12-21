@@ -1,0 +1,52 @@
+# Generated into widget/ClaudeMeterWidget.xcodeproj by `make widget` (xcodegen).
+# Local-only: signed with your own Apple Development certificate, installed on
+# this Mac, not part of the Homebrew release.
+name: ClaudeMeterWidget
+options:
+  bundleIdPrefix: io.github.adamkpn
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # DEVELOPMENT_TEAM is passed on the xcodebuild command line (see the Makefile).
+targets:
+  ClaudeMeterWidgetHost:
+    type: application
+    platform: macOS
+    sources: [Host]
+    settings:
+      base:
+        PRODUCT_NAME: Claude Meter Widget
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.adamkpn.claude-meter.widget-host
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Claude Meter Widget
+    dependencies:
+      - target: ClaudeMeterWidgetExtension
+        embed: true
+  ClaudeMeterWidgetExtension:
+    type: app-extension
+    platform: macOS
+    sources: [Extension]
+    entitlements:
+      path: Extension/Extension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        # The app writes usage.json here; read-only access to just that folder.
+        com.apple.security.temporary-exception.files.home-relative-path.read-only:
+          - /Library/Application Support/claude-meter/
+    info:
+      path: Extension/Info.plist
+      properties:
+        CFBundleDisplayName: Claude usage
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: ClaudeMeterWidgetExtension
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.adamkpn.claude-meter.widget-host.extension
+        GENERATE_INFOPLIST_FILE: NO

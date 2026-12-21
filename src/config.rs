@@ -47,9 +47,14 @@ impl Default for Config {
     }
 }
 
-fn path() -> Option<PathBuf> {
+/// `~/Library/Application Support/claude-meter`, shared with the widget's data file.
+pub fn dir() -> Option<PathBuf> {
     // On macOS `config_dir` is ~/Library/Application Support.
-    dirs::config_dir().map(|d| d.join("claude-meter").join("config.json"))
+    dirs::config_dir().map(|d| d.join("claude-meter"))
+}
+
+fn path() -> Option<PathBuf> {
+    dir().map(|d| d.join("config.json"))
 }
 
 impl Config {
